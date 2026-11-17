@@ -83,68 +83,34 @@ describe("station 3 attention guessing", () => {
   });
 });
 
-describe("station 4 probability wheel", () => {
-  const indexOf = (round: number, text: string) => scenario.prediction.rounds[round].candidates.findIndex((candidate) => candidate.text === text);
-
-  it("keeps a drawn word only when it is the answer's next word; a miss means spin again", () => {
-    let state = sceneState("generation");
-    expect(state.prediction).toMatchObject({ round: 0, complete: false });
-    state = experienceReducer(state, { type: "PREDICTION_PICK", scenario, candidateIndex: indexOf(0, "因為"), greedy: false });
-    expect(state.prediction).toMatchObject({ round: 0, missesThisRound: 1 });
-    expect(state.prediction.picks[0]).toMatchObject({ text: "因為", kept: false });
-    state = experienceReducer(state, { type: "PREDICTION_PICK", scenario, candidateIndex: indexOf(0, "想念"), greedy: true });
-    expect(state.prediction).toMatchObject({ round: 1, missesThisRound: 0 });
-    state = experienceReducer(state, { type: "PREDICTION_PICK", scenario, candidateIndex: indexOf(1, "一個"), greedy: false });
-    state = experienceReducer(state, { type: "PREDICTION_PICK", scenario, candidateIndex: indexOf(2, "人"), greedy: false });
-    expect(state.prediction.complete).toBe(true);
-    expect(experienceReducer(state, { type: "PREDICTION_PICK", scenario, candidateIndex: 0, greedy: false })).toBe(state);
-  });
-
-  it("ignores the wheel while the scene is not ready", () => {
-    const entering = experienceReducer(createInitialState(scenario.id), { type: "LOAD_PRESENTER_FIXTURE", scene: "generation", scenario });
-    expect(experienceReducer(entering, { type: "PREDICTION_PICK", scenario, candidateIndex: 0, greedy: false })).toBe(entering);
-  });
-});
-
-/** Station 4 starts with the wheel; the pump only works once its opening words are drawn. */
-function pumpState(): ExperienceState {
-  let state = sceneState("generation");
-  scenario.prediction.rounds.forEach((round, index) => {
-    const candidateIndex = round.candidates.findIndex((candidate) => candidate.text === scenario.answer.tokens[index]);
-    state = experienceReducer(state, { type: "PREDICTION_PICK", scenario, candidateIndex, greedy: false });
-  });
-  return state;
-}
-
 describe("station 4 pump generation", () => {
-  it("keeps the pump locked until the wheel has drawn the opening words", () => {
+  it("starts with an empty answer line: every word comes out of the pump", () => {
     const state = sceneState("generation");
-    expect(experienceReducer(state, { type: "GENERATION_PUMP", scenario, meta: metaOf(state) })).toBe(state);
+    expect(state.generation).toMatchObject({ pumpCount: 0, releasedCount: 0, appendedCount: 0, complete: false });
+    expect(selectVisibleAnswer(state, scenario)).toBe("");
   });
 
   it("releases one bubble per pump and appends tokens only when bubbles pop", () => {
-    let state = pumpState();
+    let state = sceneState("generation");
     const meta = metaOf(state);
     state = experienceReducer(state, { type: "GENERATION_PUMP", scenario, meta });
     state = experienceReducer(state, { type: "GENERATION_PUMP", scenario, meta });
-    // The first words were already drawn on the wheel.
-    const drawn = scenario.prediction.rounds.length;
-    expect(state.generation).toMatchObject({ pumpCount: 2, releasedCount: drawn + 2, appendedCount: drawn });
-    expect(selectVisibleAnswer(state, scenario)).toBe(scenario.answer.tokens.slice(0, drawn).join(""));
-    state = experienceReducer(state, { type: "GENERATION_BUBBLE_POP", index: drawn, scenario, meta });
-    expect(selectVisibleAnswer(state, scenario)).toBe(scenario.answer.tokens.slice(0, drawn + 1).join(""));
-    const unreleased = experienceReducer(state, { type: "GENERATION_BUBBLE_POP", index: drawn + 5, scenario, meta });
+    expect(state.generation).toMatchObject({ pumpCount: 2, releasedCount: 2, appendedCount: 0 });
+    expect(selectVisibleAnswer(state, scenario)).toBe("");
+    state = experienceReducer(state, { type: "GENERATION_BUBBLE_POP", index: 0, scenario, meta });
+    expect(selectVisibleAnswer(state, scenario)).toBe(scenario.answer.tokens[0]);
+    const unreleased = experienceReducer(state, { type: "GENERATION_BUBBLE_POP", index: 5, scenario, meta });
     expect(unreleased).toBe(state);
   });
 
   it("stops when pumping stops and finishes the exact answer after the last token", () => {
-    let state = pumpState();
+    let state = sceneState("generation");
     const meta = metaOf(state);
     const total = scenario.answer.tokens.length;
     for (let index = 0; index < total + 3; index += 1) state = experienceReducer(state, { type: "GENERATION_PUMP", scenario, meta });
     expect(state.generation.releasedCount).toBe(total);
     expect(selectAnswer(state, scenario)).toBeNull();
-    for (let index = scenario.prediction.rounds.length; index < total; index += 1) state = experienceReducer(state, { type: "GENERATION_BUBBLE_POP", index, scenario, meta });
+    for (let index = 0; index < total; index += 1) state = experienceReducer(state, { type: "GENERATION_BUBBLE_POP", index, scenario, meta });
     expect(state.generation.complete).toBe(true);
     expect(selectAnswer(state, scenario)?.fullAnswer).toBe(scenario.answer.tokens.join(""));
   });
@@ -157,7 +123,6 @@ describe("station 4 pump generation", () => {
     expect(reset.runId).toBe(state.runId + 1);
     expect(reset.scene).toBe("input");
     expect(reset.generation.pumpCount).toBe(0);
-    expect(reset.prediction.picks).toEqual([]);
   });
 });
 
@@ -198,8 +163,6 @@ describe("station title cards", () => {
 describe("presenter and restart", () => {
   it("injects a complete safe path for downstream presenter jumps", () => {
     const state = experienceReducer(createInitialState(scenario.id), { type: "LOAD_PRESENTER_FIXTURE", scene: "summary", scenario });
-    expect(state.prediction.complete).toBe(true);
-    expect(state.prediction.source).toBe("presenter");
     expect(state.generation.complete).toBe(true);
     expect(selectAnswer(state, scenario)?.answerId).toBe(scenario.answer.id);
   });

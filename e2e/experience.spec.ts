@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { guessAllLinks, lockNextVectorToken, spinAllRounds } from "./helpers";
+import { guessAllLinks, lockNextVectorToken } from "./helpers";
 
 test("presenter jump to the star field still requires locking, turning the dial and pumping", async ({ page }) => {
   const errors: string[] = [];
@@ -23,11 +23,11 @@ test("presenter jump to the star field still requires locking, turning the dial 
   await expect(page.locator(".attention-shell")).toBeVisible({ timeout: 6_000 });
   await guessAllLinks(page);
   await page.getByRole("button", { name: "帶著關係線前往站 4" }).click();
-  await expect(page.locator(".prediction-shell")).toBeVisible({ timeout: 6_000 });
-  await spinAllRounds(page);
-  await page.getByRole("button", { name: "開始壓泵" }).click();
+  await expect(page.locator(".generation-shell")).toBeVisible({ timeout: 6_000 });
+  await expect(page.locator(".prediction-shell")).toHaveCount(0);
+  await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
   const pump = page.getByRole("button", { name: "壓一下" });
-  for (let press = 0; press < 41; press += 1) await pump.click();
+  for (let press = 0; press < 44; press += 1) await pump.click();
   await expect(pump).toBeDisabled({ timeout: 5_000 });
   await expect(page.locator(".answer-card")).toBeVisible({ timeout: 8_000 });
   await page.getByRole("button", { name: "查看這次的路徑" }).click();

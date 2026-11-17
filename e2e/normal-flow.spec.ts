@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { guessAllLinks, lockNextVectorToken, sliceSentence, spinAllRounds } from "./helpers";
+import { guessAllLinks, lockNextVectorToken, sliceSentence } from "./helpers";
 
 test("complete reduced-motion 2D flow from entrance scan to personal summary", async ({ page }) => {
   await page.goto("/?renderer=2d");
@@ -61,24 +61,19 @@ test("complete reduced-motion 2D flow from entrance scan to personal summary", a
   await expect(page.locator(".attention-board")).toContainText("想念→人 43% · 人→想念 42%");
   await page.getByRole("button", { name: "帶著關係線前往站 4" }).click();
 
-  // Station 4: first the wheel draws the opening words.
-  await expect(page.locator(".prediction-shell")).toBeVisible({ timeout: 6_000 });
-  const startPump = page.getByRole("button", { name: "開始壓泵" });
-  await expect(startPump).toBeDisabled();
-  await expect(page.getByLabel("候選詞與機率")).toContainText("想念");
-  await spinAllRounds(page);
-  await expect(page.getByLabel("答案", { exact: true })).toContainText("想念一個人");
-  await startPump.click();
-
-  // Then every pump releases one bubble; stopping stops generation.
+  // Station 4: no wheel; the answer line starts empty and every pump releases one bubble.
   await expect(page.getByRole("heading", { name: "答案不是一次寫好的。" })).toBeVisible({ timeout: 6_000 });
+  await expect(page.locator(".prediction-shell")).toHaveCount(0);
+  await expect(page.locator(".generation-shell")).toHaveAttribute("data-pump-appended", "0");
+  await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
   const pump = page.getByRole("button", { name: "壓一下" });
   await pump.click();
   await pump.click();
-  await expect(page.locator(".generation-shell")).toHaveAttribute("data-pump-appended", "5", { timeout: 3_000 });
+  // Stopping stops generation.
+  await expect(page.locator(".generation-shell")).toHaveAttribute("data-pump-appended", "2", { timeout: 3_000 });
   await page.waitForTimeout(600);
-  await expect(page.locator(".generation-shell")).toHaveAttribute("data-pump-appended", "5");
-  await expect(page.locator(".answer-line")).toContainText("想念一個人，是");
+  await expect(page.locator(".generation-shell")).toHaveAttribute("data-pump-appended", "2");
+  await expect(page.locator(".answer-line")).toContainText("想念一個");
   await page.locator("body").click({ position: { x: 5, y: 300 } });
   for (let press = 0; press < 50; press += 1) await page.keyboard.press("Space");
 
@@ -90,5 +85,6 @@ test("complete reduced-motion 2D flow from entrance scan to personal summary", a
   await expect(page.getByText("missing-someone-answer-v1")).toBeVisible();
   await expect(page.locator(".receipt")).toContainText("想念 · 人");
   await expect(page.locator(".receipt")).toContainText("想念→人");
-  await expect(page.locator(".receipt")).toContainText("站 4 轉盤抽到");
+  await expect(page.locator(".receipt")).toContainText("站 4 壓泵次數");
+  await expect(page.locator(".receipt")).not.toContainText("轉盤");
 });

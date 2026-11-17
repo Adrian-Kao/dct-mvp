@@ -33,14 +33,6 @@ export interface ExperienceState {
     complete: boolean;
     source: InputSource;
   };
-  /** Station 4, first half: the probability wheel. One round per predicted word; a miss means "spin again". */
-  prediction: {
-    round: number;
-    picks: PredictionPick[];
-    missesThisRound: number;
-    complete: boolean;
-    source: InputSource;
-  };
   /** Station 4: each pump releases one bubble; each popped bubble appends one answer token. */
   generation: {
     pumpCount: number;
@@ -75,16 +67,6 @@ export interface AttentionGuess {
   correct: boolean;
 }
 
-export interface PredictionPick {
-  round: number;
-  text: string;
-  probability: number;
-  /** True when the drawn word is the one this exhibition's answer continues with. */
-  kept: boolean;
-  /** True when the pick was "take the most likely word" instead of a random spin. */
-  greedy: boolean;
-}
-
 export type GuardMeta = { runId: number; sceneInstanceId: number };
 
 export type ExperienceAction =
@@ -93,7 +75,6 @@ export type ExperienceAction =
   | { type: "VECTOR_LOCK"; scenario: ScenarioFixture }
   | { type: "ATTENTION_GUESS"; scenario: ScenarioFixture; tokenId: string }
   | { type: "ATTENTION_NEXT"; scenario: ScenarioFixture }
-  | { type: "PREDICTION_PICK"; scenario: ScenarioFixture; candidateIndex: number; greedy: boolean }
   | { type: "GENERATION_PUMP"; scenario: ScenarioFixture; meta: GuardMeta }
   | { type: "GENERATION_BUBBLE_POP"; index: number; scenario: ScenarioFixture; meta: GuardMeta }
   | { type: "REQUEST_TRANSITION"; target: SceneId }
@@ -109,9 +90,6 @@ export type ExperienceAction =
   | { type: "SET_REDUCED_MOTION"; reducedMotion: boolean }
   | { type: "TOGGLE_PRESENTER"; open?: boolean };
 
-/** How many answer words station 3 draws; station 4's pump starts after them. Set once per scenario. */
-let predictedCount = 3;
-
 /** Scenes that get a black title card when they start and when they end. */
 const CARD_SCENES: SceneId[] = ["input", "tokenization", "vector", "attention", "generation", "output"];
 let cardsEnabled = false;
@@ -126,10 +104,6 @@ function introCard(scene: SceneId): StationCardState | null {
   return cardsEnabled && CARD_SCENES.includes(scene) ? { kind: "intro", scene } : null;
 }
 
-export function configureForScenario(scenario: ScenarioFixture): void {
-  predictedCount = scenario.prediction.rounds.length;
-}
-
 function emptyAttention(source: InputSource = "user"): ExperienceState["attention"] {
   return { round: 0, guesses: [], revealed: false, complete: false, source };
 }
@@ -142,18 +116,6 @@ function completeAttention(scenario: ScenarioFixture, source: InputSource): Expe
   return { round: guesses.length, guesses, revealed: false, complete: true, source };
 }
 
-function emptyPrediction(source: InputSource = "user"): ExperienceState["prediction"] {
-  return { round: 0, picks: [], missesThisRound: 0, complete: false, source };
-}
-
-function completePrediction(scenario: ScenarioFixture, source: InputSource): ExperienceState["prediction"] {
-  const picks = scenario.prediction.rounds.map((round, index) => {
-    const candidate = round.candidates.find((item) => item.text === scenario.answer.tokens[index])!;
-    return { round: index, text: candidate.text, probability: candidate.probability, kept: true, greedy: false };
-  });
-  return { round: picks.length, picks, missesThisRound: 0, complete: true, source };
-}
-
 export const VECTOR_START_ANGLE = -0.5;
 
 function emptyVector(): ExperienceState["vector"] {
@@ -164,9 +126,9 @@ function completeVector(scenario: ScenarioFixture): ExperienceState["vector"] {
   return { angle: 0, lockedTokenIds: scenario.vectorSpace.lockOrder.slice(0, Math.min(3, scenario.vectorSpace.maxLocks)) };
 }
 
-/** Station 4 starts with the words already drawn in station 3 on the answer line. */
+/** Station 4 starts with an empty answer line; every word comes out of the pump. */
 function emptyGeneration(): ExperienceState["generation"] {
-  return { pumpCount: 0, releasedCount: predictedCount, appendedCount: predictedCount, complete: false };
+  return { pumpCount: 0, releasedCount: 0, appendedCount: 0, complete: false };
 }
 
 function completeGeneration(scenario: ScenarioFixture): ExperienceState["generation"] {
@@ -189,7 +151,6 @@ export function createInitialState(scenarioId: string, reducedMotion = false): E
     card: introCard("input"),
     vector: emptyVector(),
     attention: emptyAttention(),
-    prediction: emptyPrediction(),
     generation: emptyGeneration(),
     settings: { quality: "medium", reducedMotion, presenterOpen: false },
   };
@@ -239,28 +200,8 @@ export function experienceReducer(state: ExperienceState, action: ExperienceActi
       const round = state.attention.round + 1;
       return { ...state, attention: { ...state.attention, round, revealed: false, complete: round >= action.scenario.attention.keywordTokenIds.length } };
     }
-    case "PREDICTION_PICK": { // The wheel stopped on a candidate (the scene draws it; the reducer records it).
-      if (state.scene !== "generation" || state.scenePhase !== "ready" || state.prediction.complete) return state;
-      const round = action.scenario.prediction.rounds[state.prediction.round];
-      const candidate = round?.candidates[action.candidateIndex];
-      if (!round || !candidate) return state;
-      const kept = candidate.text === action.scenario.answer.tokens[state.prediction.round];
-      const pick = { round: state.prediction.round, text: candidate.text, probability: candidate.probability, kept, greedy: action.greedy };
-      const nextRound = kept ? state.prediction.round + 1 : state.prediction.round;
-      return {
-        ...state,
-        prediction: {
-          ...state.prediction,
-          round: nextRound,
-          picks: [...state.prediction.picks, pick],
-          missesThisRound: kept ? 0 : state.prediction.missesThisRound + 1,
-          complete: nextRound >= action.scenario.prediction.rounds.length,
-          source: "user",
-        },
-      };
-    }
     case "GENERATION_PUMP": { // One press of the station 4 pump releases one bubble.
-      if (!validMeta(state, action.meta) || state.scene !== "generation" || state.scenePhase !== "ready" || state.generation.complete || !state.prediction.complete) return state;
+      if (!validMeta(state, action.meta) || state.scene !== "generation" || state.scenePhase !== "ready" || state.generation.complete) return state;
       if (state.generation.releasedCount >= action.scenario.answer.tokens.length) return state;
       return { ...state, generation: { ...state.generation, pumpCount: state.generation.pumpCount + 1, releasedCount: state.generation.releasedCount + 1 } };
     }
@@ -330,7 +271,6 @@ export function experienceReducer(state: ExperienceState, action: ExperienceActi
         avatar: action.scene === "input" ? null : (state.avatar ?? buildDefaultAvatar()),
         vector: action.scene === "vector" || action.scene === "input" || action.scene === "tokenization" ? emptyVector() : completeVector(action.scenario),
         attention: needsAttention ? completeAttention(action.scenario, "presenter") : emptyAttention("presenter"),
-        prediction: needsAnswer ? completePrediction(action.scenario, "presenter") : emptyPrediction("presenter"),
         generation: needsAnswer ? completeGeneration(action.scenario) : emptyGeneration(),
         settings: { ...state.settings, presenterOpen: false },
       };
@@ -339,11 +279,10 @@ export function experienceReducer(state: ExperienceState, action: ExperienceActi
       const vector = state.scene === "vector" ? emptyVector() : state.vector;
       const avatar = state.scene === "input" ? null : state.avatar;
       const attention = state.scene === "attention" ? emptyAttention(state.attention.source) : state.attention;
-      const prediction = state.scene === "generation" ? emptyPrediction(state.prediction.source) : state.prediction;
       const generation = state.scene === "generation" ? emptyGeneration() : state.generation;
       const runId = state.runId + 1;
       const sceneInstanceId = state.sceneInstanceId + 1;
-      return { ...state, runId, sceneInstanceId, scenePhase: "entering", transitionId: runId * 1000 + sceneInstanceId, transitionTarget: state.scene, transitionMode: "entry", transitionVisualPhase: "blackHold", card: introCard(state.scene), avatar, vector, attention, prediction, generation, settings: { ...state.settings, presenterOpen: false } };
+      return { ...state, runId, sceneInstanceId, scenePhase: "entering", transitionId: runId * 1000 + sceneInstanceId, transitionTarget: state.scene, transitionMode: "entry", transitionVisualPhase: "blackHold", card: introCard(state.scene), avatar, vector, attention, generation, settings: { ...state.settings, presenterOpen: false } };
     }
     case "SET_QUALITY":
       return { ...state, settings: { ...state.settings, quality: action.quality } };

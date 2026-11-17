@@ -92,11 +92,11 @@ export function GenerationScene() {
     <div className="scene-shell generation-shell" data-pump-released={releasedCount} data-pump-appended={appendedCount} data-generation-complete={complete}>
       <SceneHeading eyebrow="站 4 · GENERATION 生成" title="答案不是一次寫好的。" />
       <MissionCard
-        station="站 4 · 生成（2/2 壓泵）"
-        task={`開頭的「${scenario.answer.tokens.slice(0, scenario.prediction.rounds.length).join("")}」是你剛剛用轉盤抽出來的。剩下的用水泵一塊一塊壓出來：每一塊字，都要再跑一次剛剛的所有步驟。`}
+        station="站 4 · 生成"
+        task="答案要用水泵一塊一塊壓出來：每壓出一塊字，都要再跑一次剛剛的所有步驟。"
         steps={[
           { text: "按壓水泵", keys: ["Space", "↓"], done: state.generation.pumpCount > 0 },
-          { text: "水泡浮到水面破掉，字就接到答案後面", done: state.generation.pumpCount > 0 && appendedCount > scenario.prediction.rounds.length },
+          { text: "水泡浮到水面破掉，字就接到答案後面", done: appendedCount > 0 },
           { text: "一直壓，直到答案完成；停下來，生成也會停住", done: complete },
         ]}
         learned="每一塊字背後都是一整套計算（切字、向量、抽詞），而計算需要能源。"

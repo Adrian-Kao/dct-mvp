@@ -4,7 +4,7 @@ import { clearActiveScenario, defaultScenario, loadActiveScenario, saveActiveSce
 import type { ScenarioFixture } from "../data/scenarioTypes";
 import { validateScenario } from "../data/validateScenario";
 import { defaultAttention } from "../data/attention";
-import { defaultPrediction, draftScenario, isContent, layoutVectorSpace, neighborsOf, normalizeCandidates, normalizeRow } from "./buildScenario";
+import { draftScenario, isContent, layoutVectorSpace, neighborsOf, normalizeRow } from "./buildScenario";
 import { loadTokenizer, type CutMode, type Tokenizer } from "./tokenizer";
 import "./admin.css";
 
@@ -12,14 +12,11 @@ const SEPARATOR = "|";
 const join = (pieces: string[]) => pieces.join(SEPARATOR);
 const split = (text: string) => text.split(SEPARATOR).filter((piece) => piece.length > 0);
 
-type Candidate = ScenarioFixture["prediction"]["rounds"][number]["candidates"][number];
-
-/** Make every attention row and every wheel add up to 100%, then run the exhibition's validator. */
+/** Make every attention row add up to 100%, then run the exhibition's validator. */
 function finalize(draft: ScenarioFixture): ScenarioFixture {
-  const rounds = draft.prediction.rounds.map((round) => ({ candidates: normalizeCandidates(round.candidates.filter((candidate) => candidate.text.trim())) }));
   const weights = Object.fromEntries(Object.entries(draft.attention.weights).map(([id, row]) => [id, normalizeRow(row)]));
   const notes = Object.fromEntries(Object.entries(draft.attention.notes ?? {}).filter(([, note]) => note.trim()));
-  return validateScenario({ ...draft, attention: { ...draft.attention, weights, notes }, prediction: { rounds } });
+  return validateScenario({ ...draft, attention: { ...draft.attention, weights, notes } });
 }
 
 /** The other token a row cares about most (its look at itself left out), as a share of the rest. */
@@ -111,24 +108,6 @@ export default function AdminApp() {
     const row = [...draft.attention.weights[rowId]];
     row[index] = Math.max(0.001, percent / 100);
     setDraft({ ...draft, attention: { ...draft.attention, weights: { ...draft.attention.weights, [rowId]: row } } });
-  };
-
-  const setRounds = (rounds: ScenarioFixture["prediction"]["rounds"]) => setDraft({ ...draft, prediction: { rounds } });
-
-  const updateCandidate = (roundIndex: number, candidateIndex: number, patch: Partial<Candidate>) => {
-    setRounds(draft.prediction.rounds.map((round, r) => (r !== roundIndex ? round : {
-      candidates: round.candidates.map((candidate, c) => {
-        if (c !== candidateIndex) return candidate;
-        const next = { ...candidate, ...patch };
-        if (!next.because) delete next.because;
-        return next;
-      }),
-    })));
-  };
-
-  const setRoundCount = (count: number) => {
-    const fresh = defaultPrediction(draft.inputTokens, draft.answer.tokens, draft.vectorSpace.lockOrder, neighborsOf(draft), draft.seed, count).rounds;
-    setRounds(fresh.map((round, index) => draft.prediction.rounds[index] ?? round));
   };
 
   const save = () => {
@@ -294,48 +273,8 @@ export default function AdminApp() {
       </section>
 
       <section className="admin-card">
-        <h2><span>站 4</span>機率轉盤：每一輪的候選詞和機率</h2>
-        <p className="admin-hint">第 1 輪抽答案的第 1 個詞，以此類推；黃底那一格是答案真正的下一個詞，不能刪。機率存檔時會自動調成加起來 100%。「因為注意到」會讓問題裡那個字發光，說明機率來自哪條關係線。</p>
-        <label className="admin-inline">轉幾輪
-          <select value={draft.prediction.rounds.length} onChange={(event) => setRoundCount(Number(event.target.value))}>
-            {Array.from({ length: Math.min(6, draft.answer.tokens.length) }, (_, index) => <option key={index} value={index + 1}>{index + 1} 輪</option>)}
-          </select>
-        </label>
-        {draft.prediction.rounds.map((round, roundIndex) => {
-          const total = round.candidates.reduce((sum, candidate) => sum + candidate.probability, 0) || 1;
-          return (
-            <div key={roundIndex} className="admin-round">
-              <h3>第 {roundIndex + 1} 輪：答案接「{draft.answer.tokens.slice(0, roundIndex).join("")}<b>{draft.answer.tokens[roundIndex]}</b>」</h3>
-              <table className="admin-table">
-                <thead><tr><th>候選詞</th><th>機率 %</th><th>因為注意到</th><th /></tr></thead>
-                <tbody>
-                  {round.candidates.map((candidate, candidateIndex) => {
-                    const isAnswer = candidate.text === draft.answer.tokens[roundIndex];
-                    return (
-                      <tr key={candidateIndex} className={isAnswer ? "is-answer" : ""}>
-                        <td>{isAnswer ? <b>{candidate.text}</b> : <input value={candidate.text} onChange={(event) => updateCandidate(roundIndex, candidateIndex, { text: event.target.value })} aria-label={`第 ${roundIndex + 1} 輪候選詞`} />}</td>
-                        <td><input type="number" min={1} max={100} value={Math.round((candidate.probability / total) * 100)} onChange={(event) => updateCandidate(roundIndex, candidateIndex, { probability: Math.max(0.001, Number(event.target.value) / 100) })} aria-label={`${candidate.text} 的機率`} /></td>
-                        <td>
-                          <select value={candidate.because ?? ""} onChange={(event) => updateCandidate(roundIndex, candidateIndex, { because: event.target.value || undefined })} aria-label={`${candidate.text} 因為注意到`}>
-                            <option value="">（不標示）</option>
-                            {[...new Set(tokens.filter((token) => isContent(token.text)).map((token) => token.text.trim()))].map((text) => <option key={text} value={text}>{text}</option>)}
-                          </select>
-                        </td>
-                        <td>{!isAnswer && round.candidates.length > 2 && <button type="button" onClick={() => setRounds(draft.prediction.rounds.map((item, r) => (r === roundIndex ? { candidates: item.candidates.filter((_, c) => c !== candidateIndex) } : item)))}>刪除</button>}</td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              {round.candidates.length < 6 && <button type="button" onClick={() => setRounds(draft.prediction.rounds.map((item, r) => (r === roundIndex ? { candidates: [...item.candidates, { text: `候選${item.candidates.length + 1}`, probability: 0.05 }] } : item)))}>新增候選詞</button>}
-            </div>
-          );
-        })}
-      </section>
-
-      <section className="admin-card">
         <h2><span>站 4・5</span>壓泵與輸出</h2>
-        <p className="admin-hint">轉盤抽出前 {draft.prediction.rounds.length} 個詞，觀眾要再壓 {draft.answer.tokens.length - draft.prediction.rounds.length} 次泵。發亮的是站 2 線索字（觀眾全部鎖定時）。</p>
+        <p className="admin-hint">答案的每一塊都要靠觀眾壓一次泵，共 {draft.answer.tokens.length} 次。發亮的是站 2 線索字（觀眾全部鎖定時）。</p>
         <p className="admin-answer">
           {draft.answer.tokens.map((piece, index) => <span key={index} className={hits.some((hit) => piece.includes(hit.word)) ? "is-hit" : ""}>{piece}</span>)}
         </p>

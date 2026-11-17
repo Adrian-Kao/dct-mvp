@@ -389,41 +389,6 @@ mark.clue-word { padding: 0 2px; border-radius: 4px; background: rgba(var(--choi
 .clue-toast { margin: 8px 0 0; text-align: center; color: var(--choice); font-size: 15px; animation: number-rise .5s ease-out both; }
 .answer-card p.clue-legend { margin: 18px 0 0; color: var(--muted); font: 400 15px/1.7 system-ui, sans-serif; }
 
-/* ---------- station 3 · probability wheel ---------- */
-.prediction-shell { display: grid; grid-template-rows: auto auto 1fr auto; row-gap: 8px; }
-.prediction-context { display: grid; gap: 6px; pointer-events: auto; }
-.prediction-question { margin: 0; font-size: clamp(18px, 1.7vw, 24px); color: var(--muted); }
-.prediction-question span { padding: 1px 2px; border-radius: 6px; transition: background .3s ease, color .3s ease, box-shadow .3s ease; }
-.prediction-question span.is-attended { color: var(--text); background: rgba(var(--choice-rgb), calc(var(--glow) * .55)); box-shadow: 0 0 calc(var(--glow) * 30px) rgba(var(--choice-rgb), .45); }
-.prediction-answer { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px; min-height: 44px; margin: 0; font-size: clamp(26px, 2.8vw, 40px); }
-.prediction-answer small { margin-right: 8px; color: var(--muted); font-size: 14px; }
-.prediction-answer span.is-new { color: var(--choice); animation: number-rise .5s ease-out both; }
-.prediction-stage { display: flex; align-items: center; justify-content: center; gap: clamp(20px, 4vw, 60px); min-height: 0; pointer-events: auto; }
-.prediction-wheel { width: clamp(220px, 40vh, 320px); aspect-ratio: 1; margin: 0; }
-.prediction-wheel svg { width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 18px 40px rgba(0,0,0,.5)); }
-.wheel-rotor { transform-origin: 150px 150px; transition-property: transform; transition-timing-function: cubic-bezier(.12,.7,.15,1); }
-.wheel-slice path { stroke: var(--bg); stroke-width: 2; }
-.wheel-slice text { fill: #fff; font-size: 15px; font-weight: 650; text-anchor: middle; dominant-baseline: middle; paint-order: stroke; stroke: rgba(8,11,18,.55); stroke-width: 3px; }
-.wheel-slice .wheel-pct { font-size: 11px; font-weight: 500; }
-.wheel-hub { fill: var(--surface-strong); stroke: rgba(var(--signal-rgb),.5); stroke-width: 2; }
-.wheel-pointer { fill: var(--choice); filter: drop-shadow(0 0 8px rgba(var(--choice-rgb),.8)); }
-.prediction-side { display: grid; gap: 14px; justify-items: start; }
-.prediction-candidates { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.prediction-candidates li { display: grid; grid-template-columns: 12px 64px 120px 44px auto; align-items: center; gap: 8px; padding: 4px 8px; border-radius: 10px; font-size: 15px; }
-.prediction-candidates li i { width: 12px; height: 12px; border-radius: 3px; }
-.prediction-candidates li b { color: var(--text); font-variant-numeric: tabular-nums; }
-.prediction-candidates li small { color: var(--choice); font-size: 12px; }
-.prediction-candidates li.is-kept { background: rgba(var(--choice-rgb),.16); outline: 1px solid var(--choice); }
-.prediction-candidates li.is-miss { background: rgba(255,120,90,.14); outline: 1px solid rgba(255,120,90,.6); }
-.candidate-bar { height: 8px; border-radius: 8px; background: rgba(165,178,194,.15); overflow: hidden; }
-.candidate-bar span { display: block; height: 100%; background: var(--signal); }
-.spin-button { min-width: 140px; height: 58px; border: 2px solid var(--choice); border-radius: 999px; background: rgba(var(--choice-rgb),.14); color: var(--choice); font-size: 20px; font-weight: 700; letter-spacing: .1em; cursor: pointer; box-shadow: 0 0 30px rgba(var(--choice-rgb),.25); }
-.spin-button:disabled { opacity: .4; cursor: default; }
-.prediction-bottom { position: relative; display: grid; justify-items: center; padding-bottom: 60px; }
-.prediction-bottom > .scene-controls { bottom: 0; }
-.prediction-bottom .interaction-hint { max-width: 760px; margin: 0; text-align: center; font-size: 16px; }
-.prediction-bottom .interaction-hint.is-miss { color: #ffb4a0; }
-
 /* Station title cards: a plain black screen with a few lines of text that type themselves in. */
 .station-card { position: fixed; z-index: 52; inset: 0; display: grid; place-items: center; padding: 24px; background: #000; color: #e9eef4; cursor: pointer; animation: card-in .45s ease both; }
 .station-card.is-leaving { animation: card-out .5s ease both; }
