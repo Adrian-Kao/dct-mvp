@@ -19,19 +19,20 @@ test("a mouse slash only splits on a real tokenizer seam", async ({ page }) => {
   await expect(shell).toHaveAttribute("data-slice-cuts", "0");
 
   const chars = page.locator(".slice-sentence span[aria-hidden='true']");
-  /** Swipe through screen x; `slant` > 0 leans the stroke so it runs down-left (↙) at 45°. */
-  const swipeAt = async (x: number, slant = 0) => {
+  /** Swipe through screen x, top to bottom (or bottom to top with `up`). */
+  const swipeAt = async (x: number, up = false) => {
     const box = (await chars.first().boundingBox())!;
-    const half = (box.height + 160) / 2;
-    await page.mouse.move(x + slant * half, box.y - 80);
+    const [from, to] = up ? [box.y + box.height + 80, box.y - 80] : [box.y - 80, box.y + box.height + 80];
+    await page.mouse.move(x, from);
     await page.mouse.down();
-    await page.mouse.move(x - slant * half, box.y + box.height + 80, { steps: 8 });
+    await page.mouse.move(x, to, { steps: 8 });
     await page.mouse.up();
   };
 
-  // Every real seam shows which way to swing.
-  await expect(page.locator(".seam-cue")).toHaveCount(6);
-  await expect(page.locator(".seam-cue[data-cut='7']")).toHaveAttribute("data-dir", "down-left");
+  // One arrow in the middle of the arena says which way to swing; the sentence itself carries no marks.
+  const guide = page.locator(".slice-guide");
+  await expect(guide).toHaveAttribute("data-dir", "down");
+  await expect(guide).toContainText("下一刀：往下揮");
 
   // Between 想 and 念: same token, the blade bounces off.
   const xiang = (await chars.nth(5).boundingBox())!;
@@ -46,21 +47,21 @@ test("a mouse slash only splits on a real tokenizer seam", async ({ page }) => {
   await expect(page.getByRole("status")).toContainText("「人」字中間");
   await expect(shell).toHaveAttribute("data-slice-cuts", "0");
 
-  // On the seam between 念 and 一, but straight down: wrong way, it bounces.
+  // On the seam between 念 and 一, but swung upward against the ↓ arrow: it bounces.
   const yi = (await chars.nth(7).boundingBox())!;
   const seam = (nian.x + nian.width + yi.x) / 2;
-  await swipeAt(seam);
+  await swipeAt(seam, true);
   await expect(page.getByRole("status")).toContainText("方向不對");
   await expect(shell).toHaveAttribute("data-slice-cuts", "0");
 
-  // Same seam, following its ↙ arrow: a real cut, and its arrow goes away.
-  await swipeAt(seam, 1);
+  // Same seam, swung down with the arrow: a real cut, and the arrow moves on to the next direction.
+  await swipeAt(seam);
   await expect(page.getByRole("status")).toContainText("切中了");
-  await expect(page.locator(".seam-cue")).toHaveCount(5);
+  await expect(guide).toHaveAttribute("data-dir", "down-right");
   await expect(shell).toHaveAttribute("data-slice-cuts", "1");
 });
 
-test("the sentence falls, a missed throw shatters and comes again, and any input can swing the blade", async ({ page }) => {
+test("the pieces fly in, a missed throw flies off and comes again, and any input can swing the blade", async ({ page }) => {
   await page.goto("/?renderer=2d");
   await page.waitForFunction(() => document.activeElement?.tagName === "H1");
   await page.keyboard.press("d");
@@ -69,13 +70,16 @@ test("the sentence falls, a missed throw shatters and comes again, and any input
   await page.keyboard.press("d");
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
   const shell = page.locator(".tokenization-shell");
-  await expect(page.locator(".slice-throw")).toHaveClass(/is-falling/);
+  await expect(page.locator(".slice-throw")).toHaveClass(/is-live/);
+  await expect(page.locator(".slice-chunk.is-entering")).toHaveCount(1);
+  await page.waitForTimeout(1_600); // let the pieces land in the middle
 
-  // A hand tracker (Kinect) swings the same blade with screen-pixel events: follow the ↓ arrow on 為什麼｜人.
+  // A hand tracker (Kinect) swings the same blade with screen-pixel events: ↓ through 為什麼｜人.
   await page.evaluate(() => {
-    const cue = document.querySelector<HTMLElement>(".seam-cue[data-cut='3']")!;
-    const box = cue.parentElement!.getBoundingClientRect();
-    const x = box.left;
+    const chars = document.querySelectorAll<HTMLElement>(".slice-char");
+    const left = chars[2].getBoundingClientRect();
+    const box = chars[3].getBoundingClientRect();
+    const x = (left.right + box.left) / 2;
     const send = (phase: string, y: number) => window.dispatchEvent(new CustomEvent("before-the-answer:blade", { detail: { phase, x, y } }));
     send("start", box.top - 90);
     for (let step = 1; step <= 6; step += 1) send("move", box.top - 90 + step * ((box.height + 180) / 6));
@@ -85,7 +89,8 @@ test("the sentence falls, a missed throw shatters and comes again, and any input
 
   // Left alone, it hits the floor, shatters and is thrown again, keeping the cut.
   await expect(shell).toHaveAttribute("data-slice-misses", "1", { timeout: 10_000 });
-  await expect(page.getByRole("status")).toContainText("再丟一次");
-  await expect(page.locator(".slice-throw")).toHaveClass(/is-falling/);
+  await expect(page.getByRole("status")).toContainText("再從四面八方飛進來");
+  await expect(page.locator(".slice-throw")).toHaveClass(/is-live/);
+  await expect(page.locator(".slice-chunk.is-entering")).toHaveCount(2);
   await expect(shell).toHaveAttribute("data-slice-cuts", "1");
 });

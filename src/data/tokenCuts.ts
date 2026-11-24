@@ -77,9 +77,9 @@ export function resolveSlash(scenario: ScenarioFixture, hit: SlashHit, done: num
   }
   if (cuts.includes(hit.boundary)) {
     if (done.includes(hit.boundary)) return { result: "bounce", tokenIndex: null, message: `${pair(chars, hit.boundary)}已經切開了。${tip}` };
-    const want = cutDirection(cuts.indexOf(hit.boundary));
+    const want = cutDirection(done.length);
     if (angle !== undefined && !matchesDirection(angle, want)) {
-      return { result: "bounce", tokenIndex: null, message: `方向不對！${pair(chars, hit.boundary)}這一刀要照箭頭 ${DIRECTIONS[want].arrow} 揮。` };
+      return { result: "bounce", tokenIndex: null, message: `方向不對！看畫面中間的箭頭，這一刀要${DIRECTIONS[want].label} ${DIRECTIONS[want].arrow} 揮。` };
     }
     return { result: "cut", cut: hit.boundary, message: `切中了！${pair(chars, hit.boundary)}正是 tokenizer 的切點。` };
   }
@@ -89,24 +89,24 @@ export function resolveSlash(scenario: ScenarioFixture, hit: SlashHit, done: num
 }
 
 /**
- * Each real seam carries a swing direction, like the arrows on fruit in a slicing game. The text lies
- * flat, so every direction crosses it: straight down/up or on a slant. Angles are screen degrees
- * (x right, y down): 90 is straight down.
+ * Every swing has a direction, shown by one big arrow in the middle of the arena, like the swing
+ * prompts in a slicing game. The text lies flat, so every direction crosses it: straight down/up or on
+ * a slant. Angles are screen degrees (x right, y down): 90 is straight down.
  */
 export const DIRECTIONS = {
-  down: { arrow: "↓", angle: 90 },
-  "down-right": { arrow: "↘", angle: 45 },
-  up: { arrow: "↑", angle: -90 },
-  "down-left": { arrow: "↙", angle: 135 },
-  "up-right": { arrow: "↗", angle: -45 },
-  "up-left": { arrow: "↖", angle: -135 },
+  down: { arrow: "↓", angle: 90, label: "往下" },
+  "down-right": { arrow: "↘", angle: 45, label: "往右下" },
+  up: { arrow: "↑", angle: -90, label: "往上" },
+  "down-left": { arrow: "↙", angle: 135, label: "往左下" },
+  "up-right": { arrow: "↗", angle: -45, label: "往右上" },
+  "up-left": { arrow: "↖", angle: -135, label: "往左上" },
 } as const;
 export type SwingDirection = keyof typeof DIRECTIONS;
 const DIRECTION_ORDER = Object.keys(DIRECTIONS) as SwingDirection[];
 /** How far (degrees) a swing may stray from its arrow and still count. */
 export const DIRECTION_TOLERANCE = 40;
 
-/** The arrow on the n-th real seam (left to right). */
+/** The direction asked for the n-th successful cut (n = cuts made so far). */
 export function cutDirection(cutIndex: number): SwingDirection {
   return DIRECTION_ORDER[((cutIndex % DIRECTION_ORDER.length) + DIRECTION_ORDER.length) % DIRECTION_ORDER.length];
 }
