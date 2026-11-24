@@ -91,7 +91,9 @@ export function pickChineseVoice(voices: SpeechSynthesisVoice[]): SpeechSynthesi
     if (lang.startsWith("zh")) return 2;
     return 9;
   };
-  return [...voices].filter((voice) => rank(voice) < 9).sort((a, b) => rank(a) - rank(b) || Number(b.localService) - Number(a.localService))[0] ?? null;
+  // Neural voices (Edge: "Microsoft HsiaoChen Online (Natural)") sound far less robotic than the old local ones.
+  const natural = (voice: SpeechSynthesisVoice) => (/natural|neural/iu.test(voice.name) ? 0 : 1);
+  return [...voices].filter((voice) => rank(voice) < 9).sort((a, b) => rank(a) - rank(b) || natural(a) - natural(b) || Number(b.localService) - Number(a.localService))[0] ?? null;
 }
 
 function speakText(text: string, token: number): Promise<void> {

@@ -50,5 +50,7 @@ describe("voice clips", () => {
     const voice = (name: string, lang: string) => ({ name, lang, localService: true }) as SpeechSynthesisVoice;
     expect(pickChineseVoice([voice("en", "en-US"), voice("cn", "zh-CN"), voice("tw", "zh-TW")])?.name).toBe("tw");
     expect(pickChineseVoice([voice("en", "en-US")])).toBeNull();
+    const online = { name: "Microsoft HsiaoChen Online (Natural) - Chinese (Taiwan)", lang: "zh-TW", localService: false } as SpeechSynthesisVoice;
+    expect(pickChineseVoice([voice("Microsoft Hanhan", "zh-TW"), online])?.name).toBe(online.name);
   });
 });
