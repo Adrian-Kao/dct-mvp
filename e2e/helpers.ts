@@ -12,14 +12,20 @@ export async function sliceSentence(page: Page) {
   await expect(shell).toHaveAttribute("data-slice-complete", "true");
 }
 
-/** Station 2: grab the glowing star (Space), turn the head knob (↑), press 塌縮 (Enter) and wait for the new star. */
+/** Station 2: three snake rounds by keyboard (Space grab, Space eat, Enter let go, ↑ knob), then 塌縮 (Enter). */
 export async function grabAndCollapse(page: Page) {
   const shell = page.locator(".gravity-shell");
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
-  await page.keyboard.press("Space");
-  await expect(shell).toHaveAttribute("data-gravity-grabbed", "t04");
-  await page.keyboard.press("ArrowUp");
-  await expect(shell).toHaveAttribute("data-gravity-head", "1");
+  for (let round = 0; round < 3; round += 1) {
+    await expect(shell).toHaveAttribute("data-gravity-phase", "play");
+    await page.keyboard.press("Space");
+    await expect(shell).toHaveAttribute("data-gravity-chain", /^t\d+$/u);
+    await page.keyboard.press("Space");
+    await expect(shell).toHaveAttribute("data-gravity-chain", /,/u);
+    await page.keyboard.press("Enter");
+    await expect(shell).toHaveAttribute("data-gravity-phase", round < 2 ? "await-knob" : "await-collapse", { timeout: 5_000 });
+    if (round < 2) await page.keyboard.press("ArrowUp");
+  }
   await page.keyboard.press("Enter");
   await expect(shell).toHaveAttribute("data-gravity-done", "true", { timeout: 6_000 });
 }

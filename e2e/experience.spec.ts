@@ -12,10 +12,8 @@ test("presenter jump to the star cluster still requires grabbing, collapsing, pu
   await page.getByRole("button", { name: "跳至所選場景" }).click();
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
 
-  // 塌縮 before any star was grabbed only shows a hint.
-  await page.getByRole("button", { name: "塌縮", exact: true }).click();
-  await expect(page.locator(".gravity-shell")).toHaveAttribute("data-gravity-merged", "");
-  await expect(page.getByText("先伸手抓住一顆星，塌縮才會發生。")).toBeVisible();
+  // 塌縮 stays off until all three snake rounds are played.
+  await expect(page.getByRole("button", { name: "塌縮", exact: true })).toBeDisabled();
   await expect(page.getByRole("button", { name: "塌縮之後才能前進" })).toBeDisabled();
   await grabAndCollapse(page);
   await page.getByRole("button", { name: "新星射向站 3" }).click();

@@ -35,12 +35,13 @@ test("complete reduced-motion 2D flow from entrance scan to handing a question o
   await expect(page.locator(".slice-console")).toContainText("7 個 token。對模型來說，這句話現在是 7 個數字。");
   await page.getByRole("button", { name: "帶著編號前往站 2" }).click();
 
-  // Station 2: every token is a star; grab one, turn the head knob, collapse into a new star.
+  // Station 2: star snake, three rounds with the knob between, then 塌縮.
   await expect(page.getByRole("heading", { name: "每個字，都成了一顆星。" })).toBeVisible({ timeout: 6_000 });
   await expect(page.locator(".progress-band")).toHaveAttribute("data-progress-station", "vector");
   await grabAndCollapse(page);
-  await expect(page.locator(".new-star")).toContainText("想念 · 會 · 一個");
-  await expect(page.locator(".mission-learned")).toContainText("意思是空間中的距離");
+  await expect(page.locator(".new-star")).toContainText("想念 · 人");
+  await expect(page.locator(".new-star")).toContainText("能量");
+  await expect(page.locator(".mission-learned")).toContainText("引力就換一套");
   await page.getByRole("button", { name: "新星射向站 3" }).click();
 
   // Station 3: the answer line starts empty and every pump releases one bubble.

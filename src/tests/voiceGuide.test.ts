@@ -15,7 +15,7 @@ describe("voice guide (5 stations)", () => {
   });
 
   it("never says 理解 at station 2", () => {
-    const state = { ...createInitialState(scenario.id), gravity: { grabbedId: null, grabHistory: ["t04"], head: 0, headTurns: 0, mergedIds: ["t04", "t06", "t02"], source: "user" as const } };
+    const state = { ...createInitialState(scenario.id), gravity: { round: 2, phase: "collapsed" as const, head: 2, headTurns: 2, chains: [["t04", "t06", "t02"]], scores: [70], mergedIds: ["t04", "t06", "t02"], source: "user" as const } };
     const outro = stationCardContent({ kind: "outro", scene: "vector", target: "generation" }, state, scenario)!;
     const intro = stationCardContent({ kind: "intro", scene: "vector" }, state, scenario)!;
     expect([outro.title, ...outro.lines, intro.title, ...intro.lines].join("")).not.toContain("理解");

@@ -301,6 +301,34 @@
 .system-line { margin: 0; color: #e9eef4; font-size: 17px; letter-spacing: .04em; animation: appended-fragment .6s ease-out both; }
 .system-line span { margin-right: 10px; padding: 1px 8px; border: 1px solid rgba(165,178,194,.35); border-radius: 999px; color: var(--muted); font-size: 11px; letter-spacing: .2em; vertical-align: 2px; }
 .system-inline { color: var(--text); font-weight: 600; }
+/* 星團貪吃蛇: the grabbed star is the head and follows the hand; eaten stars trail behind it. */
+.gravity-field.is-snake { cursor: grab; touch-action: none; }
+.gravity-field.is-snake.is-warped { cursor: grabbing; }
+.star { pointer-events: none; }
+.star.is-head, .star.is-body { transition: left .07s linear, top .07s linear, opacity .5s; }
+.star.is-head i { width: 40px; height: 40px; }
+.star.is-body i { background: radial-gradient(circle, #fff 0 18%, rgb(var(--choice-rgb)) 45%, transparent 72%); box-shadow: 0 0 26px rgba(var(--choice-rgb),.75); }
+.star.is-body strong { color: rgb(var(--choice-rgb)); }
+.star.is-start i { width: 38px; height: 38px; }
+.star.is-start::after { content: "抓我"; position: absolute; top: -18px; color: rgb(var(--choice-rgb)); font-size: 12px; letter-spacing: .2em; animation: target-pulse 1.2s ease-in-out infinite; }
+.star.is-bounced { animation: star-bounce .45s ease-out; }
+.star.is-bounced i { background: radial-gradient(circle, #fff 0 18%, #ff8a5c 45%, transparent 72%); box-shadow: 0 0 30px rgba(255,120,80,.9); }
+@keyframes star-bounce { 20% { translate: -8px 0; } 40% { translate: 7px 0; } 60% { translate: -4px 0; } 80% { translate: 2px 0; } }
+.star.is-coiling { transition: left 1.5s cubic-bezier(.6,.05,.4,1), top 1.5s cubic-bezier(.6,.05,.4,1), opacity .5s; animation: star-coil 1.6s cubic-bezier(.6,.05,.4,1) forwards; }
+@keyframes star-coil { 0% { rotate: 0deg; scale: 1; } 80% { rotate: 540deg; scale: .7; opacity: 1; } 100% { rotate: 720deg; scale: .2; opacity: 0; } }
+.snake-coil { position: absolute; z-index: 130; width: var(--size); height: var(--size); border-radius: 50%; transform: translate(-50%, -50%); background: radial-gradient(circle, #fff 0 15%, rgb(var(--choice-rgb)) 40%, transparent 70%); box-shadow: 0 0 60px rgba(var(--choice-rgb),.9); opacity: 0; animation: coil-born 1.7s ease-in forwards; pointer-events: none; }
+@keyframes coil-born { 0%, 70% { opacity: 0; scale: .2; } 85% { opacity: 1; scale: 1.4; } 100% { opacity: 1; scale: 1; } }
+.gravity-fx { position: absolute; inset: 0; z-index: 140; pointer-events: none; }
+.gravity-beams line.is-hint { stroke: rgba(var(--choice-rgb),.4); stroke-dasharray: 1.2 1.6; filter: none; animation: none; }
+.round-stars { position: absolute; left: 14px; top: 10px; z-index: 90; display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; pointer-events: none; }
+.round-stars li { display: grid; grid-template-columns: 30px auto; align-items: center; column-gap: 8px; }
+.round-stars i { grid-row: span 2; justify-self: center; width: var(--size); height: var(--size); max-width: 30px; max-height: 30px; border-radius: 50%; background: radial-gradient(circle, #fff 0 20%, rgb(var(--choice-rgb)) 50%, transparent 72%); box-shadow: 0 0 18px rgba(var(--choice-rgb),.8); }
+.round-stars b { color: rgb(var(--choice-rgb)); font-size: 13px; }
+.round-stars small { color: var(--muted); font-size: 12px; }
+.gravity-prompt { margin: 0; color: rgb(var(--choice-rgb)); font-size: clamp(20px, 2vw, 28px); letter-spacing: .12em; text-shadow: 0 0 18px rgba(var(--choice-rgb),.7); animation: target-pulse 1.2s ease-in-out infinite; }
+.head-knob.is-prompt .knob-face, .collapse-button.is-prompt { box-shadow: 0 0 0 2px rgba(var(--choice-rgb),.8), 0 0 30px rgba(var(--choice-rgb),.6); }
+.round-clock { color: rgb(var(--choice-rgb)); font-variant-numeric: tabular-nums; }
+.new-star.is-born i { width: calc(74px * var(--power, 1)); height: calc(74px * var(--power, 1)); }
 .reduced-motion :is(.star, .gravity-well, .star i, .gravity-beams line) { transition: none; animation: none; }
 .reduced-motion .star.is-merging { animation-duration: .2s; }
 .scene-heading h1:focus { outline: none; }

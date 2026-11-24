@@ -1,20 +1,42 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useExperience } from "../app/ExperienceProvider";
 import { MissionCard } from "../components/MissionCard";
 import { SceneHeading } from "../components/SceneHeading";
-import { attentionHeads, linksFrom, tokenText } from "../data/attention";
+import { attentionHeads, tokenText } from "../data/attention";
 import type { ScenarioFixture, Vec3 } from "../data/scenarioTypes";
 import { project } from "../data/vectorSpace";
-import { playClank, playCrack } from "../input/sliceSounds";
+import { bite, chainScore, edibleNext, greedyChain, IDLE_DEMO_MS, ROUND_MS, roundStart, SNAKE_ROUNDS } from "../data/starSnake";
+import { playClank, playCrack, playNote } from "../input/sliceSounds";
 import { useVoiceLine } from "../audio/useVoiceLine";
 import { SYSTEM_LINES } from "../data/stationCards";
 
-const SPIN_PER_TICK = 0.004;
-const TICK_MS = 50;
+/** The cluster holds still so the visitor can chase stars with the hand. */
+const VIEW_ANGLE = -0.35;
+/** How close (px) the snake's head must come to a star to touch it. */
+const TOUCH_PX = 38;
+/** A weak star can only bounce the snake once in this long. */
+const BOUNCE_COOLDOWN_MS = 900;
+/** Head trail points between two body segments, and the spacing (in % of the field) between trail points. */
+const SEGMENT_POINTS = 4;
+const TRAIL_STEP = 1.1;
+const COIL_MS = 1700;
+const DEMO_STEP_MS = 900;
+const FX_MS = 1000;
 
-function toScreen(position: Vec3, angle: number) {
-  const point = project(position, angle);
-  return { left: 50 + point.x * 42, top: 50 + point.y * 38, depth: point.depth, scale: point.scale };
+/**
+ * Any other input (a Kinect hand tracker with fist detection, say) can drive the snake by dispatching
+ * `window.dispatchEvent(new CustomEvent(HAND_EVENT, { detail: { phase, x, y } }))` in screen (client) pixels:
+ * "grab" = fist closes, "move" = hand moves, "open" = hand opens.
+ */
+export const HAND_EVENT = "before-the-answer:hand";
+export interface HandDetail { phase: "grab" | "move" | "open"; x: number; y: number }
+
+interface Point { x: number; y: number }
+type Fx = { id: number; x: number; y: number; text: string; tone: "eat" | "bounce" | "coil" };
+
+function toScreen(position: Vec3) {
+  const point = project(position, VIEW_ANGLE);
+  return { x: 50 + point.x * 42, y: 50 + point.y * 38, depth: point.depth };
 }
 
 /** Every token becomes a star. Repeated text (人) shares an embedding, so the copy sits just beside it. */
@@ -33,33 +55,223 @@ function starPositions(scenario: ScenarioFixture): Record<string, Vec3> {
 const pct = (value: number) => `${Math.round(value * 100)}%`;
 
 /**
- * Station 2 · Vectorize × Attention: the question's tokens burn into stars of a slowly turning cluster.
- * Grab one star (Query) and it pulls beams to the others (attention weight = beam width); the knob
- * switches attention heads; 塌縮 makes the strongest pulls spiral in and merge into one new star.
+ * Station 2 · Vectorize × Attention · 星團貪吃蛇. The question's tokens are stars. Each round one star
+ * lights up; grab it and the snake's head follows the hand. Touching a star with a strong attention pull
+ * from the last one eats it (the body grows, a beam lights, a note rises); a weak one bounces the snake off
+ * and costs a segment. Open the hand (or run out of time) and the snake coils into a new star. Between
+ * rounds the knob changes the attention head; after three, 塌縮 merges the three new stars.
  */
 export function StarGravityScene() {
   const { state, dispatch, scenario } = useExperience();
-  const { grabbedId, grabHistory, head, headTurns, mergedIds } = state.gravity;
+  const { round, phase, head, chains, scores, mergedIds } = state.gravity;
   const ready = state.scenePhase === "ready" && state.scene === "vector";
   const reduced = state.settings.reducedMotion;
   const heads = useMemo(() => attentionHeads(scenario), [scenario]);
   const positions = useMemo(() => starPositions(scenario), [scenario]);
   const tokens = scenario.inputTokens;
-  const suggested = scenario.attention.keywordTokenIds;
-  const collapsed = mergedIds.length > 0;
-  const [angle, setAngle] = useState(-0.35);
-  const [cursor, setCursor] = useState(() => Math.max(0, tokens.findIndex((token) => token.id === suggested[0])));
+  const startId = roundStart(scenario, round);
+  const fieldRef = useRef<HTMLDivElement>(null);
+
+  const [chain, setChain] = useState<string[]>([]);
+  const [active, setActive] = useState(false);
+  const [coiling, setCoiling] = useState<Point | null>(null);
+  const [headPos, setHeadPos] = useState<Point | null>(null);
+  const [trail, setTrail] = useState<Point[]>([]);
+  const [startedAt, setStartedAt] = useState(0);
+  const [now, setNow] = useState(0);
+  const [fx, setFx] = useState<Fx[]>([]);
+  const [bounced, setBounced] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [eatenEver, setEatenEver] = useState(false);
+  const [demo, setDemo] = useState(false);
   const [mergeDone, setMergeDone] = useState(false);
-  const [collapseMiss, setCollapseMiss] = useState(false);
+  const fxIdRef = useRef(0);
+  const lastInputRef = useRef(0);
+  const bounceRef = useRef<Record<string, number>>({});
+  const collapsed = phase === "collapsed";
 
-  // The cluster turns slowly by itself once the station is live, and stops once the new star has formed.
+  const base = (id: string) => toScreen(positions[id]);
+  const scoreNow = chainScore(scenario, chain, head);
+  const totalScore = scores.reduce((sum, value) => sum + value, 0);
+
+  /** Where each body segment sits: the start star is the head, eaten stars trail behind along its path. */
+  const segmentAt = (index: number): Point => {
+    if (!headPos) return base(chain[index]);
+    if (index === 0) return headPos;
+    const at = trail.length - 1 - index * SEGMENT_POINTS;
+    return trail[Math.max(0, at)] ?? headPos;
+  };
+  const starPoint = (id: string): Point => {
+    const index = chain.indexOf(id);
+    if (coiling && index >= 0) return coiling;
+    return index >= 0 ? segmentAt(index) : base(id);
+  };
+
+  const fieldRect = () => fieldRef.current?.getBoundingClientRect() ?? null;
+  const toField = (cx: number, cy: number): Point | null => {
+    const rect = fieldRect();
+    return rect ? { x: ((cx - rect.left) / rect.width) * 100, y: ((cy - rect.top) / rect.height) * 100 } : null;
+  };
+  const distancePx = (a: Point, b: Point) => {
+    const rect = fieldRect();
+    const w = rect?.width ?? 1000;
+    const h = rect?.height ?? 600;
+    return Math.hypot(((a.x - b.x) / 100) * w, ((a.y - b.y) / 100) * h);
+  };
+
+  const addFx = (point: Point, text: string, tone: Fx["tone"]) => {
+    const item = { id: (fxIdRef.current += 1), x: point.x, y: point.y, text, tone };
+    setFx((list) => [...list, item]);
+    window.setTimeout(() => setFx((list) => list.filter((entry) => entry !== item)), FX_MS);
+  };
+
+  const canPlay = ready && phase === "play" && !coiling;
+
+  const grab = (at?: Point) => {
+    if (!canPlay || active) return;
+    const start = base(startId);
+    if (at && distancePx(at, start) > TOUCH_PX * 1.8) {
+      setMessage(`先握拳抓住發光的那顆星「${tokenText(scenario, startId)}」。`);
+      return;
+    }
+    playClank();
+    setChain([startId]);
+    setActive(true);
+    setHeadPos(at ?? start);
+    setTrail([at ?? start]);
+    setStartedAt(performance.now());
+    setNow(performance.now());
+    setMessage(`抓住了「${tokenText(scenario, startId)}」！帶著它去碰拉得最緊的星。`);
+  };
+
+  /** The head moved: grow the trail and check what it touches. */
+  const moveHead = (to: Point, currentChain = chain) => {
+    if (!active || coiling) return currentChain;
+    setHeadPos(to);
+    setTrail((points) => {
+      const last = points[points.length - 1];
+      const gap = last ? Math.hypot(to.x - last.x, to.y - last.y) : 0;
+      if (last && gap < TRAIL_STEP) return points;
+      // A big jump (fast hand, keyboard, demo) is filled in so the body still lines up behind the head.
+      const steps = last ? Math.min(60, Math.floor(gap / TRAIL_STEP)) : 0;
+      const filled = Array.from({ length: steps }, (_, index) => ({ x: last.x + ((to.x - last.x) * (index + 1)) / (steps + 1), y: last.y + ((to.y - last.y) * (index + 1)) / (steps + 1) }));
+      return [...points, ...filled, to].slice(-(tokens.length + 2) * SEGMENT_POINTS - 2);
+    });
+    const touched = tokens
+      .filter((token) => !currentChain.includes(token.id))
+      .map((token) => ({ token, distance: distancePx(to, base(token.id)) }))
+      .filter((entry) => entry.distance < TOUCH_PX)
+      .sort((a, b) => a.distance - b.distance)[0]?.token;
+    if (!touched) return currentChain;
+    const outcome = bite(scenario, currentChain, touched.id, head);
+    const stamp = performance.now();
+    if (outcome.result === "eat") {
+      const next = [...currentChain, touched.id];
+      setChain(next);
+      playNote(next.length - 2);
+      setEatenEver(true);
+      addFx(base(touched.id), `+${outcome.points}`, "eat");
+      setMessage(`吃到「${tokenText(scenario, touched.id)}」！引力 ${pct(outcome.weight)}，蛇變長了。`);
+      return next;
+    }
+    if (outcome.result === "bounce") {
+      if (stamp - (bounceRef.current[touched.id] ?? 0) < BOUNCE_COOLDOWN_MS) return currentChain;
+      bounceRef.current[touched.id] = stamp;
+      playClank();
+      setBounced(touched.id);
+      window.setTimeout(() => setBounced((id) => (id === touched.id ? null : id)), 500);
+      const next = currentChain.length > 1 ? currentChain.slice(0, -1) : currentChain;
+      setChain(next);
+      addFx(base(touched.id), next.length < currentChain.length ? "彈開！−1" : "彈開！", "bounce");
+      setMessage(`「${tokenText(scenario, touched.id)}」的引力太弱（${pct(outcome.weight)}），蛇被彈開${next.length < currentChain.length ? "，少了一節" : ""}。`);
+      return next;
+    }
+    return currentChain;
+  };
+
+  /** Hand opens or time runs out: the whole snake coils up and collides into one new star. */
+  const openHand = (finalChain = chain) => {
+    if (!active || coiling) return;
+    setActive(false);
+    const points = finalChain.map((_, index) => segmentAt(index));
+    const center = points.reduce((sum, point) => ({ x: sum.x + point.x / points.length, y: sum.y + point.y / points.length }), { x: 0, y: 0 });
+    setCoiling(center);
+    const score = chainScore(scenario, finalChain, head);
+    window.setTimeout(() => {
+      playCrack();
+      addFx(center, finalChain.length > 1 ? `新星 +${score}` : "只有一顆星……", "coil");
+      dispatch({ type: "GRAVITY_ROUND_DONE", chain: finalChain, score });
+      setCoiling(null);
+      setChain([]);
+      setHeadPos(null);
+      setTrail([]);
+      setDemo(false);
+      setMessage(null);
+    }, reduced ? 200 : COIL_MS);
+  };
+
+  const turn = (delta: 1 | -1) => {
+    if (!ready || phase !== "await-knob") return;
+    dispatch({ type: "GRAVITY_TURN_HEAD", scenario, delta });
+  };
+  const collapse = () => {
+    if (!ready || phase !== "await-collapse") return;
+    dispatch({ type: "GRAVITY_COLLAPSE" });
+  };
+
+  /** The auto demo after 15 s idle: grab, eat the strongest pulls one by one, then let go. */
+  const runDemo = () => {
+    if (!canPlay || active) return;
+    setDemo(true);
+    const path = greedyChain(scenario, startId, head);
+    grab();
+    path.slice(1).forEach((id, index) => {
+      window.setTimeout(() => actionsRef.current.moveHead(base(id)), DEMO_STEP_MS * (index + 1));
+    });
+    window.setTimeout(() => actionsRef.current.openHand(), DEMO_STEP_MS * path.length + 200);
+  };
+
+  /** Keyboard: Space grabs, then sends the head to the strongest pull; Enter opens the hand. */
+  const keyStep = () => {
+    if (!active) { grab(); return; }
+    const next = edibleNext(scenario, chain, head)[0];
+    if (next) moveHead(base(next.tokenId));
+    else openHand();
+  };
+
+  const actionsRef = useRef({ moveHead, openHand, grab, turn, collapse, runDemo, keyStep });
+  useEffect(() => { actionsRef.current = { moveHead, openHand, grab, turn, collapse, runDemo, keyStep }; });
+
+  // Round clock and the 15-second idle demo (the knob and 塌縮 also turn by themselves after 15 s).
   useEffect(() => {
-    if (reduced || mergeDone || !ready) return;
-    const timer = window.setInterval(() => setAngle((value) => value + SPIN_PER_TICK), TICK_MS);
+    if (!ready || collapsed) return;
+    lastInputRef.current = performance.now();
+    const timer = window.setInterval(() => {
+      const stamp = performance.now();
+      setNow(stamp);
+      if (demo) return;
+      if (stamp - lastInputRef.current < IDLE_DEMO_MS) return;
+      lastInputRef.current = stamp;
+      if (phase === "play") actionsRef.current.runDemo();
+      else if (phase === "await-knob") actionsRef.current.turn(1);
+      else if (phase === "await-collapse") actionsRef.current.collapse();
+    }, 250);
     return () => window.clearInterval(timer);
-  }, [mergeDone, ready, reduced]);
+  }, [collapsed, demo, phase, ready]);
 
-  // The collision: stars spiral in, hit, and a bigger, brighter star is left.
+  // Time's up: the hand opens by itself.
+  useEffect(() => {
+    if (active && !demo && now - startedAt > ROUND_MS) actionsRef.current.openHand();
+  }, [active, demo, now, startedAt]);
+
+  // Nothing strong left to eat: the snake coils by itself.
+  useEffect(() => {
+    if (!active || demo || coiling || chain.length < 2 || edibleNext(scenario, chain, head).length) return;
+    const timer = window.setTimeout(() => actionsRef.current.openHand(), 900);
+    return () => window.clearTimeout(timer);
+  }, [active, chain, coiling, demo, head, scenario]);
+
+  // 塌縮: the round stars spiral into one; brightness is the total score.
   useEffect(() => {
     if (!collapsed) return;
     const hit = window.setTimeout(() => playCrack(), reduced ? 100 : 1700);
@@ -67,177 +279,205 @@ export function StarGravityScene() {
     return () => { window.clearTimeout(hit); window.clearTimeout(timer); };
   }, [collapsed, reduced]);
 
-  const focusId = grabbedId;
-  const links = focusId ? linksFrom(scenario, focusId, head) : [];
-  const weightOf = (id: string) => links.find((link) => link.tokenId === id)?.weight ?? 0;
-  const strongest = links.reduce<(typeof links)[number] | null>((best, link) => (!best || link.weight > best.weight ? link : best), null);
+  const toFieldRef = useRef(toField);
+  useEffect(() => { toFieldRef.current = toField; });
 
-  /** Where each star sits now: grabbed stars pull the others toward them, harder for a heavier weight. */
-  const screen = (id: string) => {
-    const base = positions[id];
-    if (!focusId || id === focusId) return toScreen(base, angle);
-    const pull = Math.min(0.55, weightOf(id) * 1.4);
-    const target = positions[focusId];
-    return toScreen([base[0] + (target[0] - base[0]) * pull, base[1] + (target[1] - base[1]) * pull, base[2] + (target[2] - base[2]) * pull], angle);
-  };
-
-  const grab = (index: number) => {
-    if (!ready || collapsed) return;
-    setCursor(index);
-    setCollapseMiss(false);
-    const id = tokens[index].id;
-    if (grabbedId === id) dispatch({ type: "GRAVITY_RELEASE" });
-    else { playClank(); dispatch({ type: "GRAVITY_GRAB", scenario, tokenId: id }); }
-  };
-  const turn = (delta: 1 | -1) => { if (ready && !collapsed) dispatch({ type: "GRAVITY_TURN_HEAD", scenario, delta }); };
-  const collapse = () => {
-    if (!ready || collapsed) return;
-    if (!grabHistory.length) { setCollapseMiss(true); return; }
-    dispatch({ type: "GRAVITY_COLLAPSE", scenario });
-  };
-
-  // Keyboard stands in for the hand camera (← → aim, Space grab / let go), the head knob (↑ ↓) and the 塌縮 button (Enter).
-  const keyRef = useRef<(event: KeyboardEvent) => void>(() => {});
+  // Kinect-style hand events.
   useEffect(() => {
-    keyRef.current = (event) => {
-      const element = event.target as HTMLElement | null;
-      if (element?.closest("input, select, textarea, .presenter-panel")) return;
-      // A button outside this station (e.g. the header) keeps its own keys; inside it, the keys still drive the cluster.
-      if (element?.closest("button") && (!element.closest(".gravity-shell") || element.closest(".scene-controls"))) return;
-      if (event.key === "ArrowLeft" || event.key === "ArrowRight") {
-        event.preventDefault();
-        setCursor((value) => (value + (event.key === "ArrowLeft" ? -1 : 1) + tokens.length) % tokens.length);
-      } else if (event.key === "ArrowUp" || event.key === "ArrowDown") {
-        event.preventDefault();
-        if (!event.repeat) turn(event.key === "ArrowUp" ? 1 : -1);
-      } else if (event.key === " ") {
-        event.preventDefault();
-        if (!event.repeat) grab(cursor);
-      } else if (event.key === "Enter") {
-        event.preventDefault();
-        if (!event.repeat) collapse();
-      }
+    const handle = (event: Event) => {
+      const detail = (event as CustomEvent<HandDetail>).detail;
+      if (!detail) return;
+      lastInputRef.current = performance.now();
+      const point = toFieldRef.current(detail.x, detail.y);
+      if (!point) return;
+      if (detail.phase === "grab") actionsRef.current.grab(point);
+      else if (detail.phase === "move") actionsRef.current.moveHead(point);
+      else actionsRef.current.openHand();
     };
-  });
+    window.addEventListener(HAND_EVENT, handle);
+    return () => window.removeEventListener(HAND_EVENT, handle);
+  }, []);
+
+  // Keyboard stands in for the hand camera (Space / Enter), the head knob (↑ ↓) and the 塌縮 button (Enter).
   useEffect(() => {
     if (!ready) return;
-    const handleKey = (event: KeyboardEvent) => keyRef.current(event);
+    const handleKey = (event: KeyboardEvent) => {
+      const element = event.target as HTMLElement | null;
+      if (element?.closest("input, select, textarea, .presenter-panel")) return;
+      if (element?.closest("button") && (!element.closest(".gravity-shell") || element.closest(".scene-controls"))) return;
+      if (![" ", "Enter", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+      event.preventDefault();
+      if (event.repeat) return;
+      lastInputRef.current = performance.now();
+      if (event.key === " ") actionsRef.current.keyStep();
+      else if (event.key === "Enter") {
+        if (phase === "await-collapse") actionsRef.current.collapse();
+        else actionsRef.current.openHand();
+      } else actionsRef.current.turn(event.key === "ArrowUp" ? 1 : -1);
+    };
     window.addEventListener("keydown", handleKey);
     return () => window.removeEventListener("keydown", handleKey);
-  }, [ready]);
+  }, [phase, ready]);
 
-  const focusPoint = focusId ? screen(focusId) : null;
-  const mergedText = mergedIds.map((id) => tokenText(scenario, id));
+  const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
+    lastInputRef.current = performance.now();
+    if (!canPlay || active) return;
+    const point = toField(event.clientX, event.clientY);
+    if (!point) return;
+    event.currentTarget.setPointerCapture?.(event.pointerId);
+    grab(point);
+  };
+  const onPointerMove = (event: ReactPointerEvent<HTMLDivElement>) => {
+    if (!active || demo) return;
+    lastInputRef.current = performance.now();
+    const point = toField(event.clientX, event.clientY);
+    if (point) moveHead(point);
+  };
+  const onPointerUp = () => { if (active && !demo) openHand(); };
+
   const headName = heads[head]?.name ?? "";
-  useVoiceLine(grabHistory.length > 0, [SYSTEM_LINES.vectorFirstBeam]);
+  const mergedText = mergedIds.map((id) => tokenText(scenario, id));
+  const hintLinks = round === 0 && !coiling ? edibleNext(scenario, chain.length ? chain : [startId], head) : [];
+  const timeLeft = active ? Math.max(0, Math.ceil((ROUND_MS - (now - startedAt)) / 1000)) : null;
+  const power = Math.min(1.8, 0.6 + totalScore / 250);
+
+  useVoiceLine(eatenEver, [SYSTEM_LINES.vectorFirstBeam]);
   useVoiceLine(mergeDone, [SYSTEM_LINES.vectorMerged]);
-  const systemLine = mergeDone ? "人看的是意思。模型看的是引力。" : grabHistory.length > 0 && !collapsed ? "它們靠得很近。原因：未知。" : null;
+  const systemLine = mergeDone ? "人看的是意思。模型看的是引力。" : eatenEver && !collapsed ? "它們靠得很近。原因：未知。" : null;
+  const prompt = phase === "await-knob" ? "轉動旋鈕，換一組宇宙法則" : phase === "await-collapse" ? "按下塌縮" : null;
   const hint = mergeDone
-    ? `「${mergedText.join("」「")}」撞成了一顆帶著上下文的新星。`
+    ? `三顆新星撞成一顆：「${mergedText.join("」「")}」，能量 ${totalScore}。`
     : collapsed
-      ? "拉得最緊的星開始互相繞行、加速……"
-      : collapseMiss
-        ? "先伸手抓住一顆星，塌縮才會發生。"
-        : focusId && strongest
-          ? `「${tokenText(scenario, focusId)}」在「${headName}」法則下，把「${strongest.text}」拉得最緊（${pct(strongest.weight)}）。轉動旋鈕換一組法則，或按下塌縮。`
-          : grabHistory.length
-            ? "放開了。再抓一顆星，光束會重新分配。"
-            : "伸手抓住一顆星：點一下星星（或用 ← → 對準、Space 抓住）。";
+      ? "三顆新星互相繞行、加速……"
+      : phase === "await-knob"
+        ? `第 ${round + 1} 回合的新星 +${scores[round] ?? 0}。轉動旋鈕（↑ ↓），引力法則會改變，最好走的路也會改變。`
+        : phase === "await-collapse"
+          ? `三回合完成，總能量 ${totalScore}。按下塌縮（Enter），讓三顆新星撞在一起。`
+          : coiling
+            ? "整條星蛇捲起來，撞成一顆新星……"
+            : demo
+              ? "示範中：跟著最強的引力，一顆接一顆。"
+              : message ?? `第 ${round + 1} / ${SNAKE_ROUNDS} 回合：握拳抓住發光的「${tokenText(scenario, startId)}」，帶著它去碰拉得最緊的星（滑鼠按住拖曳，或按 Space）。`;
 
   return (
-    <div className="scene-shell gravity-shell" data-gravity-grabbed={grabbedId ?? ""} data-gravity-head={head} data-gravity-merged={mergedIds.join(",")} data-gravity-done={mergeDone}>
+    <div
+      className="scene-shell gravity-shell"
+      data-gravity-round={round}
+      data-gravity-phase={phase}
+      data-gravity-chain={chain.join(",")}
+      data-gravity-head={head}
+      data-gravity-merged={mergedIds.join(",")}
+      data-gravity-done={mergeDone}
+    >
       <SceneHeading eyebrow="站 2 · VECTORIZE × ATTENTION 星團引力" title="每個字，都成了一顆星。" />
       <MissionCard
         station="站 2 · 星團引力"
-        task={<>問題的每個 token 都燃燒成一顆星，依詞向量排成星團。<b>抓住一顆星，看它把誰拉向自己。</b></>}
+        task={<>問題的每個 token 都燃燒成一顆星。<b>抓住發光的星，牽著它去吃拉得最緊的星。</b></>}
         steps={[
-          { text: "伸手抓住一顆星（Query）", keys: ["點星", "Space"], done: grabHistory.length > 0 },
-          { text: "看光束：越粗越亮，引力（注意力權重）越強", done: grabHistory.length > 0 },
-          { text: "轉動注意力頭旋鈕，換一組宇宙法則", keys: ["↑", "↓"], done: headTurns > 0 },
-          { text: "按下塌縮，拉得最緊的星撞成一顆新星", keys: ["Enter"], done: mergeDone },
+          { text: "握拳抓住發光的星，蛇頭會跟著手走", keys: ["按住拖曳", "Space"], done: eatenEver || chains.length > 0 },
+          { text: "碰到引力強的星就吃掉、變長；引力弱的會彈開、少一節", done: eatenEver },
+          { text: "張開手，整條蛇捲起來撞成新星", keys: ["放開", "Enter"], done: chains.length > 0 },
+          { text: `回合之間轉動旋鈕換法則，共 ${SNAKE_ROUNDS} 回合（${chains.length} / ${SNAKE_ROUNDS}）`, keys: ["↑", "↓"], done: chains.length >= SNAKE_ROUNDS },
+          { text: "最後按下塌縮，三顆新星合成一顆", keys: ["Enter"], done: mergeDone },
         ]}
-        learned="對模型來說，意思是空間中的距離；它再依前後文算出字與字之間的引力，把相關的字融合成帶有上下文的新表示。這些關係都是算出來的。"
+        learned="對模型來說，字與字之間的關係是算出來的引力（注意力權重）。換一個注意力頭，引力就換一套，最順的路也跟著改變；模型把拉得最緊的字融合成帶有上下文的新表示。"
         showLearned={mergeDone}
       />
 
-      <div className={`gravity-field${focusId ? " is-warped" : ""}${collapsed ? " is-collapsing" : ""}${mergeDone ? " is-merged" : ""}`} data-entry-target="true" data-entry-order="1">
-        {focusPoint && !collapsed && <div className="gravity-well" style={{ left: `${focusPoint.left}%`, top: `${focusPoint.top}%` }} aria-hidden="true" />}
+      <div
+        ref={fieldRef}
+        className={`gravity-field is-snake${active ? " is-warped" : ""}${collapsed ? " is-collapsing" : ""}${mergeDone ? " is-merged" : ""}`}
+        data-entry-target="true"
+        data-entry-order="1"
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+      >
         <svg className="gravity-beams" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
-          {focusPoint && !collapsed && links.map((link) => {
-            const to = screen(link.tokenId);
-            return (
-              <line
-                key={`${focusId}-${link.tokenId}-${head}`}
-                className={link.tokenId === strongest?.tokenId ? "is-strongest" : ""}
-                x1={focusPoint.left} y1={focusPoint.top} x2={to.left} y2={to.top}
-                style={{ strokeWidth: 0.6 + link.weight * 22, opacity: Math.min(1, 0.18 + link.weight * 2.4) }}
-              />
-            );
+          {hintLinks.map((link) => {
+            const from = starPoint(chain.length ? chain[chain.length - 1] : startId);
+            const to = base(link.tokenId);
+            return <line key={`hint-${link.tokenId}`} className="is-hint" x1={from.x} y1={from.y} x2={to.x} y2={to.y} style={{ strokeWidth: 0.5 + link.weight * 8 }} />;
+          })}
+          {chain.slice(1).map((id, index) => {
+            const from = starPoint(chain[index]);
+            const to = starPoint(id);
+            return <line key={`beam-${chain[index]}-${id}`} className="is-strongest" x1={from.x} y1={from.y} x2={to.x} y2={to.y} style={{ strokeWidth: 3 }} />;
           })}
         </svg>
         {scenario.vectorSpace.words.map((word) => {
-          const point = toScreen(word.position, angle);
-          return (
-            <span key={word.text} className="ref-star" style={{ left: `${point.left}%`, top: `${point.top}%`, opacity: Math.max(0.06, Math.min(0.32, 0.18 + point.depth * 0.05)), fontSize: `${11 * point.scale}px` }}>{word.text}</span>
-          );
+          const point = toScreen(word.position);
+          return <span key={word.text} className="ref-star" style={{ left: `${point.x}%`, top: `${point.y}%`, opacity: 0.16 }}>{word.text}</span>;
         })}
-        {tokens.map((token, index) => {
-          const point = screen(token.id);
-          const weight = weightOf(token.id);
-          const isGrabbed = token.id === grabbedId;
+        {tokens.map((token) => {
+          const inChain = chain.includes(token.id);
+          const isHead = chain[0] === token.id;
+          const point = starPoint(token.id);
+          const isStart = token.id === startId && phase === "play" && !active && !coiling;
           const isMerged = mergedIds.includes(token.id);
-          const spiral = isMerged ? mergedIds.indexOf(token.id) : -1;
+          const wasBounced = bounced === token.id;
           return (
-            <button
-              type="button"
+            <span
               key={token.id}
-              className={`star${isGrabbed ? " is-grabbed" : ""}${index === cursor ? " is-cursor" : ""}${suggested.includes(token.id) && !grabHistory.length ? " is-suggested" : ""}${isMerged ? " is-merging" : ""}${collapsed && !isMerged ? " is-faded" : ""}`}
-              style={{
-                left: `${point.left}%`,
-                top: `${point.top}%`,
-                zIndex: Math.round(80 + point.depth * 10),
-                ["--glow" as string]: (focusId && !isGrabbed ? 0.25 + weight * 3 : 1).toFixed(2),
-                ["--spiral" as string]: spiral,
-              }}
-              aria-label={`${token.text.trim()}，編號 ${token.tokenId}${isGrabbed ? "（抓住了）" : ""}${focusId && !isGrabbed ? `，引力 ${pct(weight)}` : ""}`}
-              aria-pressed={isGrabbed}
-              disabled={!ready || collapsed}
+              role="img"
+              className={`star${isHead ? " is-grabbed is-head" : ""}${inChain && !isHead ? " is-body" : ""}${isStart ? " is-suggested is-start" : ""}${wasBounced ? " is-bounced" : ""}${coiling && inChain ? " is-coiling" : ""}${isMerged ? " is-merging" : ""}${collapsed && !isMerged ? " is-faded" : ""}`}
+              style={{ left: `${point.x}%`, top: `${point.y}%`, zIndex: isHead ? 120 : inChain ? 110 : 80, ["--glow" as string]: inChain || isStart ? 1 : 0.45, ["--spiral" as string]: isMerged ? mergedIds.indexOf(token.id) : -1 }}
+              aria-label={`${token.text.trim()}，編號 ${token.tokenId}${isHead ? "（蛇頭）" : inChain ? "（蛇身）" : ""}${isStart ? "（發光，可以抓）" : ""}`}
               data-transition-item="true"
               data-transition-id={`gravity-${token.id}`}
               data-transition-role={isMerged ? "retained" : "discarded"}
               data-transition-source="dom"
-              onClick={() => grab(index)}
             >
               <i aria-hidden="true" />
               <strong>{token.text.trim()}</strong>
-              {focusId && !isGrabbed && !collapsed ? <small>{pct(weight)}</small> : <small>#{token.tokenId}</small>}
-            </button>
+              <small>#{token.tokenId}</small>
+            </span>
           );
         })}
+        {coiling && <div className="snake-coil" style={{ left: `${coiling.x}%`, top: `${coiling.y}%`, ["--size" as string]: `${40 + scoreNow * 1.4}px` }} aria-hidden="true" />}
+        <div className="gravity-fx" aria-hidden="true">
+          {fx.map((item) => <span key={item.id} className={`fx-text is-${item.tone === "eat" ? "hit" : item.tone === "bounce" ? "miss" : "combo"}`} style={{ left: `${item.x}%`, top: `${item.y - 6}%` }}>{item.text}</span>)}
+        </div>
+        {chains.length > 0 && !collapsed && (
+          <ol className="round-stars" aria-label="每回合的新星">
+            {chains.map((roundChain, index) => (
+              <li key={index}>
+                <i aria-hidden="true" style={{ ["--size" as string]: `${14 + scores[index] * 0.25}px` }} />
+                <b>新星 {index + 1}</b>
+                <small>{roundChain.map((id) => tokenText(scenario, id)).join("")} · {scores[index]}</small>
+              </li>
+            ))}
+          </ol>
+        )}
         {collapsed && (
-          <div className={`new-star${mergeDone ? " is-born" : ""}`} aria-live="polite" data-transition-item="true" data-transition-id="gravity-new-star" data-transition-role="retained" data-transition-source="dom">
+          <div className={`new-star${mergeDone ? " is-born" : ""}`} style={{ ["--power" as string]: power }} aria-live="polite" data-transition-item="true" data-transition-id="gravity-new-star" data-transition-role="retained" data-transition-source="dom">
             <span className="shockwave" aria-hidden="true" />
             <i aria-hidden="true" />
             {mergeDone && <strong>{mergedText.join(" · ")}</strong>}
-            {mergeDone && <small>帶著上下文的新語意節點</small>}
+            {mergeDone && <small>能量 {totalScore} · 帶著上下文的新語意節點</small>}
           </div>
         )}
       </div>
 
       <div className="gravity-console" data-entry-target="true" data-entry-order="3">
         {systemLine && <p className="system-line" role="status"><span>系統</span>{systemLine}</p>}
-        <p className={`interaction-hint${collapseMiss ? " is-miss" : ""}`}>{hint}</p>
+        {prompt && <p className="gravity-prompt">{prompt}</p>}
+        <p className="interaction-hint">
+          {hint}
+          {timeLeft !== null && <span className="round-clock"> · 剩 {timeLeft} 秒 · {scoreNow} 分</span>}
+        </p>
         <div className="gravity-controls">
-          <div className="head-knob" role="group" aria-label="注意力頭旋鈕">
-            <button type="button" className="dial-step" aria-label="旋鈕往回轉" disabled={!ready || collapsed} onClick={() => turn(-1)}>◀</button>
+          <div className={`head-knob${phase === "await-knob" ? " is-prompt" : ""}`} role="group" aria-label="注意力頭旋鈕">
+            <button type="button" className="dial-step" aria-label="旋鈕往回轉" disabled={!ready || phase !== "await-knob"} onClick={() => turn(-1)}>◀</button>
             <span className="knob-face" style={{ ["--turn" as string]: `${(head / heads.length) * 360}deg` }} aria-live="polite">
               <i aria-hidden="true" />
               <b>注意力頭 {head + 1}</b>
               <small>法則：{headName}（示意）</small>
             </span>
-            <button type="button" className="dial-step" aria-label="旋鈕往前轉" disabled={!ready || collapsed} onClick={() => turn(1)}>▶</button>
+            <button type="button" className="dial-step" aria-label="旋鈕往前轉" disabled={!ready || phase !== "await-knob"} onClick={() => turn(1)}>▶</button>
           </div>
-          <button type="button" className="collapse-button" disabled={!ready || collapsed} onClick={collapse}>塌縮</button>
+          <button type="button" className={`collapse-button${phase === "await-collapse" ? " is-prompt" : ""}`} disabled={!ready || phase !== "await-collapse"} onClick={collapse}>塌縮</button>
         </div>
       </div>
       <div className="scene-controls" data-entry-target="true" data-entry-order="4">

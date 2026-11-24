@@ -1,5 +1,6 @@
 import { buildDefaultAvatar, type Avatar } from "../data/avatar";
-import { attentionHeads, mergeGroup } from "../data/attention";
+import { attentionHeads } from "../data/attention";
+import { greedyChain, mergedStars, roundStart, chainScore, SNAKE_ROUNDS } from "../data/starSnake";
 import { questionProblem } from "../data/questionChain";
 import type { ScenarioFixture } from "../data/scenarioTypes";
 import type { TransitionMode, TransitionVisualPhase } from "../motion/transitionTypes";
@@ -20,18 +21,23 @@ export interface ExperienceState {
   /** Station 0: the visitor's virtual image. Node coordinates only, cleared on every reset. */
   avatar: Avatar | null;
   /**
-   * Station 2 (Vectorize × Attention): grab a star (Query), turn the attention-head knob,
-   * press 塌縮 to merge the stars that pull hardest into one new star.
+   * Station 2 (Vectorize × Attention) · 星團貪吃蛇: three rounds. In each round the snake (live in the
+   * scene) eats stars along strong attention pulls and coils into a new star; the knob changes the head
+   * between rounds; 塌縮 after the third merges the three new stars.
    */
   gravity: {
-    /** The star held right now, or null when the hand is open. */
-    grabbedId: string | null;
-    /** Every star grabbed so far, in order. */
-    grabHistory: string[];
+    /** 0-based round being played (or just finished). */
+    round: number;
+    /** play: snake round on · await-knob: turn the knob for the next round · await-collapse: press 塌縮 · collapsed: merged. */
+    phase: "play" | "await-knob" | "await-collapse" | "collapsed";
     /** Which attention head (law of the universe) the knob points at. */
     head: number;
     headTurns: number;
-    /** Stars that collided into the new star, grabbed star first. Empty until 塌縮. */
+    /** Each finished round's snake, start star first. */
+    chains: string[][];
+    /** Each finished round's points. */
+    scores: number[];
+    /** Every star in the final new star. Empty until 塌縮. */
     mergedIds: string[];
     source: InputSource;
   };
@@ -74,10 +80,9 @@ export type GuardMeta = { runId: number; sceneInstanceId: number };
 
 export type ExperienceAction =
   | { type: "AVATAR_SET"; avatar: Avatar }
-  | { type: "GRAVITY_GRAB"; scenario: ScenarioFixture; tokenId: string }
-  | { type: "GRAVITY_RELEASE" }
+  | { type: "GRAVITY_ROUND_DONE"; chain: string[]; score: number }
   | { type: "GRAVITY_TURN_HEAD"; scenario: ScenarioFixture; delta: 1 | -1 }
-  | { type: "GRAVITY_COLLAPSE"; scenario: ScenarioFixture }
+  | { type: "GRAVITY_COLLAPSE" }
   | { type: "OUTPUT_SET_QUESTION"; text: string; via: "typed" | "card" }
   | { type: "OUTPUT_MARBLE_IN" }
   | { type: "GENERATION_PUMP"; scenario: ScenarioFixture; meta: GuardMeta }
@@ -110,13 +115,23 @@ function introCard(scene: SceneId): StationCardState | null {
 }
 
 function emptyGravity(source: InputSource = "user"): ExperienceState["gravity"] {
-  return { grabbedId: null, grabHistory: [], head: 0, headTurns: 0, mergedIds: [], source };
+  return { round: 0, phase: "play", head: 0, headTurns: 0, chains: [], scores: [], mergedIds: [], source };
 }
 
-/** Presenter jumps past station 2: the first suggested star, grabbed and collapsed under the first head. */
+/** Presenter jumps past station 2: three greedy rounds, one per head, already collapsed. */
 function completeGravity(scenario: ScenarioFixture, source: InputSource): ExperienceState["gravity"] {
-  const focus = scenario.attention.keywordTokenIds[0] ?? scenario.inputTokens[0].id;
-  return { grabbedId: null, grabHistory: [focus], head: 0, headTurns: 0, mergedIds: mergeGroup(scenario, focus, 0), source };
+  const rounds = Array.from({ length: SNAKE_ROUNDS }, (_, round) => greedyChain(scenario, roundStart(scenario, round), round));
+  const count = attentionHeads(scenario).length;
+  return {
+    round: SNAKE_ROUNDS - 1,
+    phase: "collapsed",
+    head: (SNAKE_ROUNDS - 1) % count,
+    headTurns: SNAKE_ROUNDS - 1,
+    chains: rounds,
+    scores: rounds.map((chain, round) => chainScore(scenario, chain, round % count)),
+    mergedIds: mergedStars(rounds),
+    source,
+  };
 }
 
 function emptyOutput(): ExperienceState["output"] {
@@ -178,24 +193,19 @@ export function experienceReducer(state: ExperienceState, action: ExperienceActi
     case "AVATAR_SET":
       if (state.scene !== "input" || state.scenePhase !== "ready") return state;
       return { ...state, avatar: action.avatar };
-    case "GRAVITY_GRAB": { // A closed fist on one star: it becomes the centre of gravity (the Query).
-      if (state.scene !== "vector" || state.scenePhase !== "ready" || state.gravity.mergedIds.length) return state;
-      if (!action.scenario.inputTokens.some((token) => token.id === action.tokenId) || state.gravity.grabbedId === action.tokenId) return state;
-      return { ...state, gravity: { ...state.gravity, grabbedId: action.tokenId, grabHistory: [...state.gravity.grabHistory, action.tokenId], source: "user" } };
+    case "GRAVITY_ROUND_DONE": { // The hand opened (or time ran out): this round's snake coiled into a new star.
+      if (state.scene !== "vector" || state.scenePhase !== "ready" || state.gravity.phase !== "play" || !action.chain.length) return state;
+      const chains = [...state.gravity.chains, action.chain];
+      return { ...state, gravity: { ...state.gravity, chains, scores: [...state.gravity.scores, action.score], phase: chains.length < SNAKE_ROUNDS ? "await-knob" : "await-collapse", source: "user" } };
     }
-    case "GRAVITY_RELEASE":
-      if (state.scene !== "vector" || state.gravity.grabbedId === null) return state;
-      return { ...state, gravity: { ...state.gravity, grabbedId: null } };
-    case "GRAVITY_TURN_HEAD": { // The attention-head knob: the universe switches to another law.
-      if (state.scene !== "vector" || state.scenePhase !== "ready" || state.gravity.mergedIds.length) return state;
+    case "GRAVITY_TURN_HEAD": { // The attention-head knob, only between rounds: a new law, and the next round starts.
+      if (state.scene !== "vector" || state.scenePhase !== "ready" || state.gravity.phase !== "await-knob") return state;
       const count = attentionHeads(action.scenario).length;
-      return { ...state, gravity: { ...state.gravity, head: (state.gravity.head + action.delta + count) % count, headTurns: state.gravity.headTurns + 1 } };
+      return { ...state, gravity: { ...state.gravity, head: (state.gravity.head + action.delta + count) % count, headTurns: state.gravity.headTurns + 1, round: state.gravity.round + 1, phase: "play" } };
     }
-    case "GRAVITY_COLLAPSE": { // 塌縮: only after a star has been grabbed; the strongest pulls spiral in and merge.
-      const focus = state.gravity.grabbedId ?? state.gravity.grabHistory[state.gravity.grabHistory.length - 1];
-      if (state.scene !== "vector" || state.scenePhase !== "ready" || state.gravity.mergedIds.length || !focus) return state;
-      return { ...state, gravity: { ...state.gravity, grabbedId: null, mergedIds: mergeGroup(action.scenario, focus, state.gravity.head) } };
-    }
+    case "GRAVITY_COLLAPSE": // 塌縮, only after the last round: every round's new star merges into one.
+      if (state.scene !== "vector" || state.scenePhase !== "ready" || state.gravity.phase !== "await-collapse") return state;
+      return { ...state, gravity: { ...state.gravity, phase: "collapsed", mergedIds: mergedStars(state.gravity.chains) } };
     case "OUTPUT_SET_QUESTION":
       if (state.scene !== "output" || state.scenePhase !== "ready" || state.output.sent) return state;
       return { ...state, output: settleOutput({ ...state.output, question: action.text, via: action.via }) };

@@ -37,34 +37,24 @@ describe("station 2 star-cluster gravity", () => {
     expect(links.reduce((sum, link) => sum + link.weight, 0)).toBeCloseTo(1);
   });
 
-  it("grabs, releases, turns the head knob, and only collapses after a star was grabbed", () => {
+  it("plays three snake rounds, turns the knob only between rounds, and collapses only after the last", () => {
     let state = sceneState("vector");
-    expect(state.gravity).toMatchObject({ grabbedId: null, head: 0, mergedIds: [] });
-    expect(experienceReducer(state, { type: "GRAVITY_COLLAPSE", scenario })).toBe(state);
-    state = experienceReducer(state, { type: "GRAVITY_GRAB", scenario, tokenId: "t04" });
-    expect(state.gravity.grabbedId).toBe("t04");
+    expect(state.gravity).toMatchObject({ round: 0, phase: "play", head: 0, chains: [], mergedIds: [] });
+    expect(experienceReducer(state, { type: "GRAVITY_COLLAPSE" })).toBe(state);
+    expect(experienceReducer(state, { type: "GRAVITY_TURN_HEAD", scenario, delta: 1 })).toBe(state); // knob is dead mid-round
+    state = experienceReducer(state, { type: "GRAVITY_ROUND_DONE", chain: ["t04", "t06", "t05"], score: 60 });
+    expect(state.gravity).toMatchObject({ phase: "await-knob", chains: [["t04", "t06", "t05"]], scores: [60] });
+    expect(experienceReducer(state, { type: "GRAVITY_ROUND_DONE", chain: ["t01"], score: 0 })).toBe(state); // one action per round
     state = experienceReducer(state, { type: "GRAVITY_TURN_HEAD", scenario, delta: -1 });
-    expect(state.gravity.head).toBe(2); // the knob wraps around
+    expect(state.gravity).toMatchObject({ head: 2, round: 1, phase: "play", headTurns: 1 }); // the knob wraps around
+    state = experienceReducer(state, { type: "GRAVITY_ROUND_DONE", chain: ["t01", "t04"], score: 30 });
     state = experienceReducer(state, { type: "GRAVITY_TURN_HEAD", scenario, delta: 1 });
-    state = experienceReducer(state, { type: "GRAVITY_TURN_HEAD", scenario, delta: 1 });
-    expect(state.gravity).toMatchObject({ head: 1, headTurns: 3 });
-    state = experienceReducer(state, { type: "GRAVITY_RELEASE" });
-    expect(state.gravity.grabbedId).toBeNull();
-    // Released, but the last star grabbed still collapses under the current head.
-    state = experienceReducer(state, { type: "GRAVITY_COLLAPSE", scenario });
-    expect(state.gravity.mergedIds).toEqual(["t04", "t03", "t05"]);
-    // After the merge the cluster is settled.
-    expect(experienceReducer(state, { type: "GRAVITY_GRAB", scenario, tokenId: "t01" })).toBe(state);
+    expect(experienceReducer(state, { type: "GRAVITY_COLLAPSE" })).toBe(state);
+    state = experienceReducer(state, { type: "GRAVITY_ROUND_DONE", chain: ["t06", "t04", "t02"], score: 70 });
+    expect(state.gravity.phase).toBe("await-collapse");
     expect(experienceReducer(state, { type: "GRAVITY_TURN_HEAD", scenario, delta: 1 })).toBe(state);
-  });
-
-  it("ignores unknown stars and the same star grabbed twice", () => {
-    let state = sceneState("vector");
-    expect(experienceReducer(state, { type: "GRAVITY_GRAB", scenario, tokenId: "nope" })).toBe(state);
-    state = experienceReducer(state, { type: "GRAVITY_GRAB", scenario, tokenId: "t02" });
-    expect(experienceReducer(state, { type: "GRAVITY_GRAB", scenario, tokenId: "t02" })).toBe(state);
-    state = experienceReducer(state, { type: "GRAVITY_GRAB", scenario, tokenId: "t04" });
-    expect(state.gravity.grabHistory).toEqual(["t02", "t04"]);
+    state = experienceReducer(state, { type: "GRAVITY_COLLAPSE" });
+    expect(state.gravity).toMatchObject({ phase: "collapsed", mergedIds: ["t04", "t06", "t05", "t01", "t02"], scores: [60, 30, 70] });
   });
 });
 
@@ -185,7 +175,9 @@ describe("presenter and restart", () => {
   it("injects a complete safe path for downstream presenter jumps", () => {
     const state = experienceReducer(createInitialState(scenario.id), { type: "LOAD_PRESENTER_FIXTURE", scene: "output", scenario });
     expect(state.generation.complete).toBe(true);
-    expect(state.gravity.mergedIds).toEqual(mergeGroup(scenario, scenario.attention.keywordTokenIds[0]));
+    expect(state.gravity).toMatchObject({ phase: "collapsed" });
+    expect(state.gravity.chains).toHaveLength(3);
+    expect(state.gravity.mergedIds[0]).toBe(scenario.attention.keywordTokenIds[0]);
     expect(selectAnswer(state, scenario)?.answerId).toBe(scenario.answer.id);
   });
 

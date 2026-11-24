@@ -124,3 +124,32 @@ export function playThud(heavy = false): void {
     // decoration only
   }
 }
+
+/** 上升音符: a soft bell that climbs a pentatonic scale with every star the snake eats. */
+export function playNote(step: number): void {
+  const context = audio();
+  if (!context) return;
+  try {
+    const now = context.currentTime;
+    const scale = [0, 2, 4, 7, 9];
+    const semitones = scale[step % scale.length] + 12 * Math.floor(step / scale.length);
+    const frequency = 392 * 2 ** (semitones / 12);
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(0.32, now + 0.01);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + 0.7);
+    gain.connect(context.destination);
+    for (const [ratio, level] of [[1, 1], [2, 0.3], [3, 0.12]] as const) {
+      const tone = context.createOscillator();
+      tone.type = "sine";
+      tone.frequency.setValueAtTime(frequency * ratio, now);
+      const partial = context.createGain();
+      partial.gain.value = level;
+      tone.connect(partial).connect(gain);
+      tone.start(now);
+      tone.stop(now + 0.72);
+    }
+  } catch {
+    // decoration only
+  }
+}

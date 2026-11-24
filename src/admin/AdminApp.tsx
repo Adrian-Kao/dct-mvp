@@ -243,7 +243,7 @@ export default function AdminApp() {
 
       <section className="admin-card">
         <h2><span>站 2</span>引力：每個注意力頭（法則）的光束強度</h2>
-        <p className="admin-hint">觀眾抓住一顆星，它拉向其他星的光束粗細就是這一列的比例（不算它自己），存檔時自動調成加起來 100%。轉動旋鈕會換到下一個注意力頭。按下塌縮時，抓住的星和它拉得最緊的 2 顆星會撞成新星。打勾的星一開始會發光，提示觀眾先抓它。</p>
+        <p className="admin-hint">這一列是從這顆星看過去，拉向其他星的比例（不算它自己），存檔時自動調成加起來 100%。貪吃蛇從這顆星出發時，比例高於平均（1 ÷ 其他星的數量）的星可以吃，低於平均的會把蛇彈開。轉動旋鈕會換到下一個注意力頭。打勾的星依序是第 1、2、3 回合一開始發光、讓觀眾抓的星。</p>
         <div className="admin-row" role="tablist" aria-label="注意力頭">
           {heads.map((item, index) => (
             <button key={index} type="button" role="tab" aria-selected={item === head} className={item === head ? "admin-primary" : ""} onClick={() => setHeadIndex(index)}>注意力頭 {index + 1}・{item.name}</button>
