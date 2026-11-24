@@ -33,6 +33,8 @@ test("a mouse slash only splits on a real tokenizer seam", async ({ page }) => {
   const guide = page.locator(".slice-guide");
   await expect(guide).toHaveAttribute("data-dir", "down");
   await expect(guide).toContainText("下一刀：往下揮");
+  // Dashed lines mark every real seam: that's where to cut.
+  await expect(page.locator(".seam-guide")).toHaveCount(6);
 
   // Between 想 and 念: same token, the blade bounces off.
   const xiang = (await chars.nth(5).boundingBox())!;
@@ -58,10 +60,12 @@ test("a mouse slash only splits on a real tokenizer seam", async ({ page }) => {
   await swipeAt(seam);
   await expect(page.getByRole("status")).toContainText("切中了");
   await expect(guide).toHaveAttribute("data-dir", "down-right");
+  await expect(page.locator(".seam-guide")).toHaveCount(5);
+  await expect(page.locator(".seam-guide").first()).toHaveAttribute("data-dir", "down-right");
   await expect(shell).toHaveAttribute("data-slice-cuts", "1");
 });
 
-test("the pieces fly in, a missed throw flies off and comes again, and any input can swing the blade", async ({ page }) => {
+test("the sentence lands from a different side each throw, can be cut on the way down, and any input can swing the blade", async ({ page }) => {
   await page.goto("/?renderer=2d");
   await page.waitForFunction(() => document.activeElement?.tagName === "H1");
   await page.keyboard.press("d");
@@ -71,8 +75,8 @@ test("the pieces fly in, a missed throw flies off and comes again, and any input
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
   const shell = page.locator(".tokenization-shell");
   await expect(page.locator(".slice-throw")).toHaveClass(/is-live/);
-  await expect(page.locator(".slice-chunk.is-entering")).toHaveCount(1);
-  await page.waitForTimeout(1_600); // let the pieces land in the middle
+  const firstSide = await page.locator(".slice-throw").getAttribute("data-throw-from");
+  await page.waitForTimeout(1_200); // mid-flight
 
   // A hand tracker (Kinect) swings the same blade with screen-pixel events: ↓ through 為什麼｜人.
   await page.evaluate(() => {
@@ -89,8 +93,8 @@ test("the pieces fly in, a missed throw flies off and comes again, and any input
 
   // Left alone, it hits the floor, shatters and is thrown again, keeping the cut.
   await expect(shell).toHaveAttribute("data-slice-misses", "1", { timeout: 10_000 });
-  await expect(page.getByRole("status")).toContainText("再從四面八方飛進來");
+  await expect(page.getByRole("status")).toContainText("從另一個方向再降落");
   await expect(page.locator(".slice-throw")).toHaveClass(/is-live/);
-  await expect(page.locator(".slice-chunk.is-entering")).toHaveCount(2);
+  await expect(page.locator(".slice-throw")).not.toHaveAttribute("data-throw-from", firstSide!);
   await expect(shell).toHaveAttribute("data-slice-cuts", "1");
 });

@@ -24,9 +24,17 @@ const TRAIL_MS = 260;
 const FX_MS = 1100;
 const COMBO_MS = 900;
 const MIN_HIT_GAP_MS = 140;
-/** One throw: the pieces fly in from every side (ENTER_MS), then hang in the middle until LIVE_MS runs out. */
-const ENTER_MS = 1100;
-const LIVE_MS = 8000;
+/** One throw: the sentence glides down from one side of the screen and lands after LIVE_MS; it can be cut all the way down. */
+const LIVE_MS = 8500;
+/** Where each throw comes from (vw, vh away from its usual spot) and where it lands; the side changes every throw. */
+const THROW_PATHS = [
+  { from: [-55, -45], to: [14, 20] },
+  { from: [52, -42], to: [-14, 20] },
+  { from: [-8, -60], to: [6, 22] },
+  { from: [-62, -8], to: [16, 18] },
+  { from: [60, -12], to: [-16, 18] },
+  { from: [30, -58], to: [-10, 22] },
+];
 const BEAT_MS = 1000;
 const RETHROW_MS = 750;
 
@@ -60,8 +68,6 @@ export function TokenizationScene() {
   const doneRef = useRef(done);
   const [throwKey, setThrowKey] = useState(0);
   const [dropped, setDropped] = useState(false);
-  /** The cuts already made when this throw started: those pieces fly in; pieces cut later stay put. */
-  const [doneAtThrow, setDoneAtThrow] = useState<number[]>([]);
   const [misses, setMisses] = useState(0);
   const complete = done.length === cuts.length;
   const freed = useMemo(() => new Set(freedTokenIndexes(scenario, done)), [done, scenario]);
@@ -157,14 +163,13 @@ export function TokenizationScene() {
       addFx([
         { kind: "spark", x: center.x - box.width / 4, y: center.y, angle: 0, seeds: seeds() },
         { kind: "spark", x: center.x + box.width / 4, y: center.y, angle: 0, seeds: seeds() },
-        { kind: "text", x: center.x, y: center.y - 50, text: "飛走了！再來一次", tone: "miss" },
+        { kind: "text", x: center.x, y: center.y - 50, text: "落地碎了！再來一次", tone: "miss" },
       ]);
     }
     setMisses((count) => count + 1);
-    setMessage("時間到，沒切完的字片飛走了。已經切開的會留著，再從四面八方飛進來一次。");
+    setMessage("沒切完就落地，碎了。已經切開的會留著，句子會從另一個方向再降落一次。");
     setDropped(true);
     window.setTimeout(() => {
-      setDoneAtThrow(doneRef.current);
       setDropped(false);
       setThrowKey((key) => key + 1);
     }, RETHROW_MS);
@@ -289,18 +294,7 @@ export function TokenizationScene() {
     chunks.push({ start, end, tokenIndex: isSingle && freed.has(tokenIndex) ? tokenIndex : null });
   });
 
-  /** A piece flies in at the start of a throw only if it already existed then (pieces cut mid-throw stay put). */
-  const entersThisThrow = (chunk: { start: number; end: number }) =>
-    (chunk.start === 0 || doneAtThrow.includes(chunk.start)) && (chunk.end === chars.length || doneAtThrow.includes(chunk.end));
-  /** Each character comes from its own side of the screen, and the sides change every throw. */
-  const entryFrom = (index: number) => {
-    const theta = (((index * 137 + throwKey * 73 + 200) % 360) * Math.PI) / 180;
-    return {
-      ["--from-x" as string]: `${Math.cos(theta) * 62}vw`,
-      ["--from-y" as string]: `${Math.sin(theta) * 58}vh`,
-      ["--from-r" as string]: `${((index * 97 + throwKey * 151) % 360) - 180}deg`,
-    };
-  };
+  const path = THROW_PATHS[throwKey % THROW_PATHS.length];
   const want = cutDirection(done.length);
 
   const tokenStart = (index: number) => (index === 0 ? 0 : cuts[index - 1]);
@@ -313,16 +307,16 @@ export function TokenizationScene() {
   useVoiceLine(complete, [SYSTEM_LINES.tokenizationDone(scenario.inputTokens.length)]);
   const hint = complete
     ? `系統：${scenario.inputTokens.length} 個 token。對模型來說，這句話現在是 ${scenario.inputTokens.length} 個數字。`
-    : message ?? `字從四面八方飛進來了！照畫面中間的箭頭，${DIRECTIONS[want].label}揮刀劈開句子（或按 Space 揮一刀）。`;
+    : message ?? `句子降落中！追著字，沿著虛線、照中間箭頭${DIRECTIONS[want].label}揮刀（或按 Space 揮一刀）。`;
 
   return (
     <div className={`scene-shell tokenization-shell${complete ? " is-complete" : ""}`} data-slice-cuts={done.length} data-slice-complete={complete} data-slice-misses={misses}>
       <SceneHeading eyebrow="站 1 · TOKENIZATION 切字" title="把問題切開：AI 一塊一塊讀。" />
       <MissionCard
         station="站 1 · 切字"
-        task="模型讀不懂一整句話。把它切開：問題的字片從四面八方飛進來，在它們飛走之前揮刀把句子劈開。"
+        task="模型讀不懂一整句話。把它切開：問題從不同方向降落，在它落地之前，沿著虛線揮刀把句子劈開。"
         steps={[
-          { text: "按住滑鼠，照畫面中間的箭頭方向揮刀劃過句子", keys: ["拖曳", "Space"], done: slashes > 0 },
+          { text: "追著降落的字，沿著虛線、照中間箭頭的方向揮刀", keys: ["拖曳", "Space"], done: slashes > 0 },
           { text: "只有劈在 tokenizer 的切縫上、方向也對，才會裂開；其他地方會彈刀", done: done.length > 0 },
           { text: `把句子全部切開（${done.length} / ${cuts.length} 刀）`, done: complete },
           { text: "切下的字片掉到下方，翻面變成數字編號", done: complete },
@@ -346,25 +340,36 @@ export function TokenizationScene() {
             <span key={`streak-${done.length}`} className="guide-streak" />
             <b key={`arrow-${done.length}`} className="guide-arrow">{DIRECTIONS[want].arrow}</b>
             <small>下一刀：{DIRECTIONS[want].label}揮</small>
-            {live && <i key={`timer-${throwKey}`} className="guide-timer" style={{ ["--live-ms" as string]: `${LIVE_MS + ENTER_MS}ms` }} />}
+            {live && <i key={`timer-${throwKey}`} className="guide-timer" style={{ ["--live-ms" as string]: `${LIVE_MS}ms` }} />}
           </div>
         )}
         <div
           key={throwKey}
           className={`slice-throw${reduced ? " is-still" : ""}${live ? " is-live" : ""}${dropped ? " is-dropped" : ""}`}
-          style={{ ["--live-ms" as string]: `${LIVE_MS + ENTER_MS}ms`, ["--enter-ms" as string]: `${ENTER_MS}ms` }}
+          data-throw-from={path.from.join(",")}
+          style={{
+            ["--live-ms" as string]: `${LIVE_MS}ms`,
+            ["--from-x" as string]: `${path.from[0]}vw`,
+            ["--from-y" as string]: `${path.from[1]}vh`,
+            ["--to-x" as string]: `${path.to[0]}vw`,
+            ["--to-y" as string]: `${path.to[1]}vh`,
+          }}
           onAnimationEnd={landed}
         >
           <p ref={sentenceRef} className="slice-sentence token-question" aria-label={scenario.question} aria-hidden={complete}>
             {chunks.map((chunk, index) => (
               <span
                 key={`${chunk.start}-${chunk.end}-${bounceHits(chunk) ? bounce?.key : 0}`}
-                className={`slice-chunk${entersThisThrow(chunk) ? " is-entering" : ""}${chunk.tokenIndex !== null ? " is-freed" : ""}${chunk.start === freshCut || chunk.end === freshCut ? " is-fresh" : ""}${bounceHits(chunk) ? " is-bounce" : ""}`}
+                className={`slice-chunk${chunk.tokenIndex !== null ? " is-freed" : ""}${chunk.start === freshCut || chunk.end === freshCut ? " is-fresh" : ""}${bounceHits(chunk) ? " is-bounce" : ""}`}
                 style={{ ["--tilt" as string]: `${index === 0 ? 0 : (index % 2 ? 1 : -1) * Math.min(6, 2 + index)}deg`, ["--i" as string]: index }}
               >
                 {chars.slice(chunk.start, chunk.end).map((char, offset) => (
-                  <span key={chunk.start + offset} className="slice-char" style={entryFrom(chunk.start + offset)} ref={(span) => { charRefs.current[chunk.start + offset] = span; }} aria-hidden="true">
+                  <span key={chunk.start + offset} className="slice-char" ref={(span) => { charRefs.current[chunk.start + offset] = span; }} aria-hidden="true">
                     {char}
+                    {/* A dashed cut line on every real seam still whole, slanted the way this swing must go. */}
+                    {cuts.includes(chunk.start + offset) && !done.includes(chunk.start + offset) && (
+                      <i className="seam-guide" data-cut={chunk.start + offset} data-dir={want} style={{ ["--guide-angle" as string]: `${DIRECTIONS[want].angle}deg` }} />
+                    )}
                   </span>
                 ))}
               </span>
