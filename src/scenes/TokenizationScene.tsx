@@ -10,8 +10,19 @@ import { SYSTEM_LINES } from "../data/stationCards";
 
 interface TrailPoint { x: number; y: number; t: number }
 interface Stroke { last: { x: number; y: number }; length: number; hits: number; lastHit: number }
+/** Where (in arena pixels) and at what angle (degrees) the blade landed. */
+interface Impact { x: number; y: number; angle: number }
+/** Short-lived slash effects drawn over the arena. */
+type Fx =
+  | { id: number; kind: "burst" | "spark"; x: number; y: number; angle: number; seeds: number[] }
+  | { id: number; kind: "text"; x: number; y: number; text: string; tone: "hit" | "miss" | "combo" }
+  | { id: number; kind: "fly"; x: number; y: number; text: string; side: number };
 
-const TRAIL_MS = 200;
+type FxInput = Fx extends unknown ? (Fx extends infer T ? (T extends Fx ? Omit<T, "id"> : never) : never) : never;
+
+const TRAIL_MS = 260;
+const FX_MS = 1100;
+const COMBO_MS = 900;
 const MIN_HIT_GAP_MS = 140;
 
 export function TokenizationScene() {
@@ -30,28 +41,84 @@ export function TokenizationScene() {
   const sentenceRef = useRef<HTMLParagraphElement>(null);
   const charRefs = useRef<Array<HTMLSpanElement | null>>([]);
   const strokeRef = useRef<Stroke | null>(null);
+  const [fx, setFx] = useState<Fx[]>([]);
+  const [shake, setShake] = useState(false);
+  const fxIdRef = useRef(0);
+  const comboRef = useRef({ count: 0, at: 0 });
+  const doneRef = useRef(done);
   const complete = done.length === cuts.length;
   const freed = useMemo(() => new Set(freedTokenIndexes(scenario, done)), [done, scenario]);
 
+  const addFx = useCallback((items: FxInput[]) => {
+    if (reduced) return;
+    const made = items.map((item) => ({ ...item, id: (fxIdRef.current += 1) }) as Fx);
+    setFx((list) => [...list, ...made]);
+    window.setTimeout(() => setFx((list) => list.filter((item) => !made.includes(item))), FX_MS);
+  }, [reduced]);
+
+  /** Arena pixels of a client point. */
+  const toArena = useCallback((x: number, y: number) => {
+    const rect = arenaRef.current?.getBoundingClientRect();
+    return rect ? { x: x - rect.left, y: y - rect.top } : { x, y };
+  }, []);
+
+  /** The middle of the seam before character `offset`, or the middle of the sentence. */
+  const seamImpact = useCallback((offset: number | null): Impact => {
+    const left = offset ? charRefs.current[offset - 1]?.getBoundingClientRect() : null;
+    const right = offset ? charRefs.current[offset]?.getBoundingClientRect() : null;
+    const box = sentenceRef.current?.getBoundingClientRect();
+    const x = left && right ? (left.right + right.left) / 2 : box ? box.left + box.width / 2 : 0;
+    const y = left ? left.top + left.height / 2 : box ? box.top + box.height / 2 : 0;
+    return { ...toArena(x, y), angle: 70 + Math.random() * 40 };
+  }, [toArena]);
+
   /** One blade stroke landed; only a real tokenizer seam splits, anything else bounces off. */
-  const slash = useCallback((outcome: SlashOutcome | null) => {
+  const slash = useCallback((outcome: SlashOutcome | null, at?: Impact) => {
     if (!ready || !outcome) return;
     playSwish();
     setSlashes((count) => count + 1);
     setMessage(outcome.message);
+    const seeds = () => Array.from({ length: 16 }, () => Math.random());
     if (outcome.result === "bounce") {
       playClank();
       setBounce((previous) => ({ tokenIndex: outcome.tokenIndex, key: (previous?.key ?? 0) + 1 }));
+      const impact = at ?? seamImpact(null);
+      comboRef.current = { count: 0, at: 0 };
+      addFx([
+        { kind: "spark", x: impact.x, y: impact.y, angle: impact.angle, seeds: seeds() },
+        { kind: "text", x: impact.x, y: impact.y - 40, text: "鏘！", tone: "miss" },
+      ]);
       return;
     }
     playCrack();
     setBounce(null);
+    const impact = at ?? seamImpact(outcome.cut);
+    const now = performance.now();
+    const combo = now - comboRef.current.at < COMBO_MS ? comboRef.current.count + 1 : 1;
+    comboRef.current = { count: combo, at: now };
+    // Tokens this cut sets free fly up out of the sentence, spinning, before they drop into the tray.
+    const before = new Set(freedTokenIndexes(scenario, doneRef.current));
+    const after = freedTokenIndexes(scenario, [...doneRef.current, outcome.cut]).filter((index) => !before.has(index));
+    const flies = after.flatMap((index) => {
+      const start = index === 0 ? 0 : cuts[index - 1];
+      const end = index === cuts.length ? chars.length : cuts[index];
+      const rects = charRefs.current.slice(start, end).map((span) => span?.getBoundingClientRect()).filter((rect): rect is DOMRect => Boolean(rect));
+      if (!rects.length) return [];
+      const center = toArena((rects[0].left + rects[rects.length - 1].right) / 2, rects[0].top + rects[0].height / 2);
+      return [{ kind: "fly" as const, ...center, text: scenario.inputTokens[index].text, side: center.x < impact.x ? -1 : 1 }];
+    });
+    addFx([
+      { kind: "burst", x: impact.x, y: impact.y, angle: impact.angle, seeds: seeds() },
+      { kind: "text", x: impact.x, y: impact.y - 56, text: combo > 1 ? `連切 ×${combo}！` : "切中！", tone: combo > 1 ? "combo" : "hit" },
+      ...flies,
+    ]);
+    setShake(true);
+    window.setTimeout(() => setShake(false), 320);
     setDone((previous) => (previous.includes(outcome.cut) ? previous : [...previous, outcome.cut]));
     setFreshCut(outcome.cut);
-  }, [ready]);
+  }, [addFx, chars.length, cuts, ready, scenario, seamImpact, toArena]);
 
   const slashRef = useRef(slash);
-  const doneRef = useRef(done);
   useEffect(() => { slashRef.current = slash; doneRef.current = done; });
 
   // Keyboard stands in for the hand-held gyro blade: it can't aim, so each swing takes the next real seam.
@@ -130,7 +197,8 @@ export function TokenizationScene() {
     if (now - stroke.lastHit < MIN_HIT_GAP_MS) return;
     stroke.hits += 1;
     stroke.lastHit = now;
-    slashRef.current(resolveSlash(scenario, hitAt(crossX), doneRef.current));
+    const angle = (Math.atan2(to.y - from.y, to.x - from.x) * 180) / Math.PI;
+    slashRef.current(resolveSlash(scenario, hitAt(crossX), doneRef.current), { ...toArena(crossX, midY), angle });
   };
 
   const endStroke = () => {
@@ -182,7 +250,7 @@ export function TokenizationScene() {
 
       <div
         ref={arenaRef}
-        className="slice-arena"
+        className={`slice-arena${shake && !reduced ? " is-shaking" : ""}`}
         data-entry-target="true"
         data-entry-order="1"
         onPointerDown={startStroke}
@@ -196,7 +264,7 @@ export function TokenizationScene() {
               <span
                 key={`${chunk.start}-${chunk.end}-${bounceHits(chunk) ? bounce?.key : 0}`}
                 className={`slice-chunk${chunk.tokenIndex !== null ? " is-freed" : ""}${chunk.start === freshCut || chunk.end === freshCut ? " is-fresh" : ""}${bounceHits(chunk) ? " is-bounce" : ""}`}
-                style={{ ["--tilt" as string]: `${index === 0 ? 0 : (index % 2 ? 1 : -1) * Math.min(6, 2 + index)}deg` }}
+                style={{ ["--tilt" as string]: `${index === 0 ? 0 : (index % 2 ? 1 : -1) * Math.min(6, 2 + index)}deg`, ["--i" as string]: index }}
               >
                 {chars.slice(chunk.start, chunk.end).map((char, offset) => (
                   <span key={chunk.start + offset} ref={(span) => { charRefs.current[chunk.start + offset] = span; }} aria-hidden="true">{char}</span>
@@ -206,8 +274,29 @@ export function TokenizationScene() {
           </p>
         </div>
         <svg className="slice-trail" aria-hidden="true">
-          {trail.length > 1 && <polyline points={trail.map((point) => `${point.x},${point.y}`).join(" ")} />}
+          {trail.length > 1 && (
+            <>
+              <polyline className="trail-glow" points={trail.map((point) => `${point.x},${point.y}`).join(" ")} />
+              <polyline className="trail-core" points={trail.map((point) => `${point.x},${point.y}`).join(" ")} />
+            </>
+          )}
         </svg>
+        <div className="slice-fx" aria-hidden="true">
+          {fx.map((item) => {
+            if (item.kind === "text") return <span key={item.id} className={`fx-text is-${item.tone}`} style={{ left: item.x, top: item.y }}>{item.text}</span>;
+            if (item.kind === "fly") return <span key={item.id} className="fx-fly" style={{ left: item.x, top: item.y, ["--side" as string]: item.side }}>{item.text}</span>;
+            return (
+              <span key={item.id} className={`fx-${item.kind}`} style={{ left: item.x, top: item.y, ["--angle" as string]: `${item.angle}deg` }}>
+                <i className="fx-flash" />
+                {item.seeds.map((seed, index) => {
+                  const theta = (index / item.seeds.length) * Math.PI * 2 + seed;
+                  const reach = (item.kind === "burst" ? 70 : 40) + seed * (item.kind === "burst" ? 110 : 50);
+                  return <b key={index} style={{ ["--dx" as string]: `${Math.cos(theta) * reach}px`, ["--dy" as string]: `${Math.sin(theta) * reach + 40}px`, ["--size" as string]: `${4 + seed * 7}px` }} />;
+                })}
+              </span>
+            );
+          })}
+        </div>
 
         {state.avatar && (
           <div className="slice-avatar" aria-hidden="true">
