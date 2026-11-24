@@ -25,7 +25,7 @@ export function StageCanvas({ state, onContextLost }: Props) {
         }}
       >
         <Suspense fallback={null}>
-          <BackgroundParticles reducedMotion={state.settings.reducedMotion} active={state.scene !== "output" && state.scene !== "summary"} transitionPhase={state.transitionVisualPhase} />
+          <BackgroundParticles reducedMotion={state.settings.reducedMotion} active={state.scene !== "output"} transitionPhase={state.transitionVisualPhase} />
         </Suspense>
       </Canvas>
     </div>

@@ -1,6 +1,6 @@
 import { buildDefaultAvatar, type Avatar } from "../data/avatar";
-import { strongestLink } from "../data/attention";
-import { isAligned, nextLockTarget } from "../data/vectorSpace";
+import { attentionHeads, mergeGroup } from "../data/attention";
+import { questionProblem } from "../data/questionChain";
 import type { ScenarioFixture } from "../data/scenarioTypes";
 import type { TransitionMode, TransitionVisualPhase } from "../motion/transitionTypes";
 import type { SceneId } from "./sceneOrder";
@@ -19,26 +19,37 @@ export interface ExperienceState {
   transitionVisualPhase: TransitionVisualPhase;
   /** Station 0: the visitor's virtual image. Node coordinates only, cleared on every reset. */
   avatar: Avatar | null;
-  /** Station 2: turntable angle (radians) and the question tokens locked into a constellation. */
-  vector: {
-    angle: number;
-    lockedTokenIds: string[];
-  };
-  /** Station 3: "which word does this token care about most?" One round per keyword: guess, then reveal. */
-  attention: {
-    round: number;
-    guesses: AttentionGuess[];
-    /** The current round's links are on screen (the guess has been made). */
-    revealed: boolean;
-    complete: boolean;
+  /**
+   * Station 2 (Vectorize × Attention): grab a star (Query), turn the attention-head knob,
+   * press 塌縮 to merge the stars that pull hardest into one new star.
+   */
+  gravity: {
+    /** The star held right now, or null when the hand is open. */
+    grabbedId: string | null;
+    /** Every star grabbed so far, in order. */
+    grabHistory: string[];
+    /** Which attention head (law of the universe) the knob points at. */
+    head: number;
+    headTurns: number;
+    /** Stars that collided into the new star, grabbed star first. Empty until 塌縮. */
+    mergedIds: string[];
     source: InputSource;
   };
-  /** Station 4: each pump releases one bubble; each popped bubble appends one answer token. */
+  /** Station 3: each pump releases one bubble; each popped bubble appends one answer token. */
   generation: {
     pumpCount: number;
     releasedCount: number;
     appendedCount: number;
     complete: boolean;
+  };
+  /** Station 4: the visitor, a user again, writes a question and drops the marble to hand it on. */
+  output: {
+    question: string;
+    via: "typed" | "card" | null;
+    /** The marble went through the drop switch (it may arrive before the question is valid). */
+    marbleIn: boolean;
+    /** Submitted exactly once, when the question is valid and the marble is in. */
+    sent: boolean;
   };
   /**
    * The black title card shown when a station starts (intro) or after its "next" button (outro).
@@ -59,26 +70,20 @@ export interface StationCardState {
   target?: SceneId;
 }
 
-export interface AttentionGuess {
-  focusId: string;
-  guessId: string;
-  strongestId: string;
-  /** The guess hit the strongest link exactly. */
-  correct: boolean;
-}
-
 export type GuardMeta = { runId: number; sceneInstanceId: number };
 
 export type ExperienceAction =
   | { type: "AVATAR_SET"; avatar: Avatar }
-  | { type: "VECTOR_ROTATE"; delta: number }
-  | { type: "VECTOR_LOCK"; scenario: ScenarioFixture }
-  | { type: "ATTENTION_GUESS"; scenario: ScenarioFixture; tokenId: string }
-  | { type: "ATTENTION_NEXT"; scenario: ScenarioFixture }
+  | { type: "GRAVITY_GRAB"; scenario: ScenarioFixture; tokenId: string }
+  | { type: "GRAVITY_RELEASE" }
+  | { type: "GRAVITY_TURN_HEAD"; scenario: ScenarioFixture; delta: 1 | -1 }
+  | { type: "GRAVITY_COLLAPSE"; scenario: ScenarioFixture }
+  | { type: "OUTPUT_SET_QUESTION"; text: string; via: "typed" | "card" }
+  | { type: "OUTPUT_MARBLE_IN" }
   | { type: "GENERATION_PUMP"; scenario: ScenarioFixture; meta: GuardMeta }
   | { type: "GENERATION_BUBBLE_POP"; index: number; scenario: ScenarioFixture; meta: GuardMeta }
   | { type: "REQUEST_TRANSITION"; target: SceneId }
-  | { type: "REQUEST_SUMMARY_RESTART" }
+  | { type: "REQUEST_RESTART" }
   | { type: "CARD_DONE" }
   | { type: "TRANSITION_VISUAL_PHASE"; phase: TransitionVisualPhase; transitionId: number; meta: GuardMeta }
   | { type: "TRANSITION_SWAP"; target: SceneId; transitionId: number; meta: GuardMeta }
@@ -91,7 +96,7 @@ export type ExperienceAction =
   | { type: "TOGGLE_PRESENTER"; open?: boolean };
 
 /** Scenes that get a black title card when they start and when they end. */
-const CARD_SCENES: SceneId[] = ["input", "tokenization", "vector", "attention", "generation", "output"];
+const CARD_SCENES: SceneId[] = ["input", "tokenization", "vector", "generation", "output"];
 let cardsEnabled = false;
 
 /** Title cards are on in the exhibition and off by default (unit tests, browser automation). */
@@ -104,29 +109,26 @@ function introCard(scene: SceneId): StationCardState | null {
   return cardsEnabled && CARD_SCENES.includes(scene) ? { kind: "intro", scene } : null;
 }
 
-function emptyAttention(source: InputSource = "user"): ExperienceState["attention"] {
-  return { round: 0, guesses: [], revealed: false, complete: false, source };
+function emptyGravity(source: InputSource = "user"): ExperienceState["gravity"] {
+  return { grabbedId: null, grabHistory: [], head: 0, headTurns: 0, mergedIds: [], source };
 }
 
-function completeAttention(scenario: ScenarioFixture, source: InputSource): ExperienceState["attention"] {
-  const guesses = scenario.attention.keywordTokenIds.map((focusId) => {
-    const strongestId = strongestLink(scenario, focusId).tokenId;
-    return { focusId, guessId: strongestId, strongestId, correct: true };
-  });
-  return { round: guesses.length, guesses, revealed: false, complete: true, source };
+/** Presenter jumps past station 2: the first suggested star, grabbed and collapsed under the first head. */
+function completeGravity(scenario: ScenarioFixture, source: InputSource): ExperienceState["gravity"] {
+  const focus = scenario.attention.keywordTokenIds[0] ?? scenario.inputTokens[0].id;
+  return { grabbedId: null, grabHistory: [focus], head: 0, headTurns: 0, mergedIds: mergeGroup(scenario, focus, 0), source };
 }
 
-export const VECTOR_START_ANGLE = -0.5;
-
-function emptyVector(): ExperienceState["vector"] {
-  return { angle: VECTOR_START_ANGLE, lockedTokenIds: [] };
+function emptyOutput(): ExperienceState["output"] {
+  return { question: "", via: null, marbleIn: false, sent: false };
 }
 
-function completeVector(scenario: ScenarioFixture): ExperienceState["vector"] {
-  return { angle: 0, lockedTokenIds: scenario.vectorSpace.lockOrder.slice(0, Math.min(3, scenario.vectorSpace.maxLocks)) };
+/** Send once the question is valid and the marble is in, in whichever order they arrive. */
+function settleOutput(output: ExperienceState["output"]): ExperienceState["output"] {
+  return !output.sent && output.marbleIn && questionProblem(output.question) === null ? { ...output, question: output.question.trim(), sent: true } : output;
 }
 
-/** Station 4 starts with an empty answer line; every word comes out of the pump. */
+/** Station 3 starts with an empty answer line; every word comes out of the pump. */
 function emptyGeneration(): ExperienceState["generation"] {
   return { pumpCount: 0, releasedCount: 0, appendedCount: 0, complete: false };
 }
@@ -149,9 +151,9 @@ export function createInitialState(scenarioId: string, reducedMotion = false): E
     transitionVisualPhase: "blackHold",
     avatar: null,
     card: introCard("input"),
-    vector: emptyVector(),
-    attention: emptyAttention(),
+    gravity: emptyGravity(),
     generation: emptyGeneration(),
+    output: emptyOutput(),
     settings: { quality: "medium", reducedMotion, presenterOpen: false },
   };
 }
@@ -176,31 +178,31 @@ export function experienceReducer(state: ExperienceState, action: ExperienceActi
     case "AVATAR_SET":
       if (state.scene !== "input" || state.scenePhase !== "ready") return state;
       return { ...state, avatar: action.avatar };
-    case "VECTOR_ROTATE": // The big turntable spins the whole star field around its vertical axis.
-      if (state.scene !== "vector" || state.scenePhase !== "ready") return state;
-      return { ...state, vector: { ...state.vector, angle: state.vector.angle + action.delta } };
-    case "VECTOR_LOCK": { // Lock button: only works when the asked-for token sits in the aiming band.
-      if (state.scene !== "vector" || state.scenePhase !== "ready") return state;
-      const target = nextLockTarget(action.scenario, state.vector.lockedTokenIds);
-      const position = target ? action.scenario.vectorSpace.tokenPositions[target] : undefined;
-      if (!target || !position || !isAligned(position, state.vector.angle)) return state;
-      return { ...state, vector: { ...state.vector, lockedTokenIds: [...state.vector.lockedTokenIds, target] } };
+    case "GRAVITY_GRAB": { // A closed fist on one star: it becomes the centre of gravity (the Query).
+      if (state.scene !== "vector" || state.scenePhase !== "ready" || state.gravity.mergedIds.length) return state;
+      if (!action.scenario.inputTokens.some((token) => token.id === action.tokenId) || state.gravity.grabbedId === action.tokenId) return state;
+      return { ...state, gravity: { ...state.gravity, grabbedId: action.tokenId, grabHistory: [...state.gravity.grabHistory, action.tokenId], source: "user" } };
     }
-    case "ATTENTION_GUESS": { // The visitor pulled a line from the focus word to the word they think it cares about most.
-      const { round, revealed, complete } = state.attention;
-      const focusId = action.scenario.attention.keywordTokenIds[round];
-      if (state.scene !== "attention" || state.scenePhase !== "ready" || revealed || complete || !focusId) return state;
-      if (action.tokenId === focusId || !action.scenario.inputTokens.some((token) => token.id === action.tokenId)) return state;
-      const strongestId = strongestLink(action.scenario, focusId).tokenId;
-      const guess = { focusId, guessId: action.tokenId, strongestId, correct: action.tokenId === strongestId };
-      return { ...state, attention: { ...state.attention, guesses: [...state.attention.guesses, guess], revealed: true, source: "user" } };
+    case "GRAVITY_RELEASE":
+      if (state.scene !== "vector" || state.gravity.grabbedId === null) return state;
+      return { ...state, gravity: { ...state.gravity, grabbedId: null } };
+    case "GRAVITY_TURN_HEAD": { // The attention-head knob: the universe switches to another law.
+      if (state.scene !== "vector" || state.scenePhase !== "ready" || state.gravity.mergedIds.length) return state;
+      const count = attentionHeads(action.scenario).length;
+      return { ...state, gravity: { ...state.gravity, head: (state.gravity.head + action.delta + count) % count, headTurns: state.gravity.headTurns + 1 } };
     }
-    case "ATTENTION_NEXT": { // Done reading the reveal: on to the next keyword, or finish with the relation map.
-      if (state.scene !== "attention" || state.scenePhase !== "ready" || !state.attention.revealed || state.attention.complete) return state;
-      const round = state.attention.round + 1;
-      return { ...state, attention: { ...state.attention, round, revealed: false, complete: round >= action.scenario.attention.keywordTokenIds.length } };
+    case "GRAVITY_COLLAPSE": { // 塌縮: only after a star has been grabbed; the strongest pulls spiral in and merge.
+      const focus = state.gravity.grabbedId ?? state.gravity.grabHistory[state.gravity.grabHistory.length - 1];
+      if (state.scene !== "vector" || state.scenePhase !== "ready" || state.gravity.mergedIds.length || !focus) return state;
+      return { ...state, gravity: { ...state.gravity, grabbedId: null, mergedIds: mergeGroup(action.scenario, focus, state.gravity.head) } };
     }
-    case "GENERATION_PUMP": { // One press of the station 4 pump releases one bubble.
+    case "OUTPUT_SET_QUESTION":
+      if (state.scene !== "output" || state.scenePhase !== "ready" || state.output.sent) return state;
+      return { ...state, output: settleOutput({ ...state.output, question: action.text, via: action.via }) };
+    case "OUTPUT_MARBLE_IN": // The marble rolled through the drop switch. One marble, one hand-off.
+      if (state.scene !== "output" || state.scenePhase !== "ready" || state.output.sent || state.output.marbleIn) return state;
+      return { ...state, output: settleOutput({ ...state.output, marbleIn: true }) };
+    case "GENERATION_PUMP": { // One press of the station 3 pump releases one bubble.
       if (!validMeta(state, action.meta) || state.scene !== "generation" || state.scenePhase !== "ready" || state.generation.complete) return state;
       if (state.generation.releasedCount >= action.scenario.answer.tokens.length) return state;
       return { ...state, generation: { ...state.generation, pumpCount: state.generation.pumpCount + 1, releasedCount: state.generation.releasedCount + 1 } };
@@ -222,8 +224,8 @@ export function experienceReducer(state: ExperienceState, action: ExperienceActi
       if (card.kind === "intro") return cleared;
       return card.target && state.scenePhase === "ready" ? startTransition(cleared, card.target) : cleared;
     }
-    case "REQUEST_SUMMARY_RESTART":
-      if (state.scene !== "summary" || state.scenePhase !== "ready" || state.transitionId !== null) return state;
+    case "REQUEST_RESTART": // The question has been handed on: the next visitor can step up to the entrance.
+      if (state.scene !== "output" || !state.output.sent || state.scenePhase !== "ready" || state.transitionId !== null) return state;
       return {
         ...state,
         scenePhase: "exiting",
@@ -255,8 +257,8 @@ export function experienceReducer(state: ExperienceState, action: ExperienceActi
       return { ...fresh, runId, sceneInstanceId, transitionId: runId * 1000 + sceneInstanceId, settings: { ...state.settings, presenterOpen: false } };
     }
     case "LOAD_PRESENTER_FIXTURE": {
-      const needsAttention = ["generation", "output", "summary"].includes(action.scene);
-      const needsAnswer = action.scene === "output" || action.scene === "summary";
+      const needsGravity = action.scene === "generation" || action.scene === "output";
+      const needsAnswer = action.scene === "output";
       return {
         ...state,
         runId: state.runId + 1,
@@ -269,20 +271,20 @@ export function experienceReducer(state: ExperienceState, action: ExperienceActi
         transitionVisualPhase: "blackHold",
         card: introCard(action.scene),
         avatar: action.scene === "input" ? null : (state.avatar ?? buildDefaultAvatar()),
-        vector: action.scene === "vector" || action.scene === "input" || action.scene === "tokenization" ? emptyVector() : completeVector(action.scenario),
-        attention: needsAttention ? completeAttention(action.scenario, "presenter") : emptyAttention("presenter"),
+        gravity: needsGravity ? completeGravity(action.scenario, "presenter") : emptyGravity("presenter"),
         generation: needsAnswer ? completeGeneration(action.scenario) : emptyGeneration(),
+        output: emptyOutput(),
         settings: { ...state.settings, presenterOpen: false },
       };
     }
     case "REPLAY_SCENE": {
-      const vector = state.scene === "vector" ? emptyVector() : state.vector;
+      const gravity = state.scene === "vector" ? emptyGravity(state.gravity.source) : state.gravity;
       const avatar = state.scene === "input" ? null : state.avatar;
-      const attention = state.scene === "attention" ? emptyAttention(state.attention.source) : state.attention;
       const generation = state.scene === "generation" ? emptyGeneration() : state.generation;
+      const output = state.scene === "output" ? emptyOutput() : state.output;
       const runId = state.runId + 1;
       const sceneInstanceId = state.sceneInstanceId + 1;
-      return { ...state, runId, sceneInstanceId, scenePhase: "entering", transitionId: runId * 1000 + sceneInstanceId, transitionTarget: state.scene, transitionMode: "entry", transitionVisualPhase: "blackHold", card: introCard(state.scene), avatar, vector, attention, generation, settings: { ...state.settings, presenterOpen: false } };
+      return { ...state, runId, sceneInstanceId, scenePhase: "entering", transitionId: runId * 1000 + sceneInstanceId, transitionTarget: state.scene, transitionMode: "entry", transitionVisualPhase: "blackHold", card: introCard(state.scene), avatar, gravity, generation, output, settings: { ...state.settings, presenterOpen: false } };
     }
     case "SET_QUALITY":
       return { ...state, settings: { ...state.settings, quality: action.quality } };

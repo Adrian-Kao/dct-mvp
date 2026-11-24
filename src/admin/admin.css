@@ -30,5 +30,6 @@ html.admin-page, html.admin-page body, html.admin-page #root { height: auto; min
 .admin-weights input[type="number"] { width: 64px !important; padding: 4px 6px !important; }
 .admin-answer { display: flex; flex-wrap: wrap; gap: 4px; font-size: 18px; }
 .admin-answer span { padding: 2px 4px; border: 1px dashed rgba(165,178,194,.3); border-radius: 6px; white-space: pre; }
-.admin-answer span.is-hit { border-color: var(--choice); color: var(--choice); background: rgba(var(--choice-rgb),.12); }
+.admin-chain { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.admin-chain li { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center; padding: 8px 10px; border: 1px solid rgba(165,178,194,.2); border-radius: 8px; }
 .admin-check { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; color: #ffd28a; font-size: 12px; }

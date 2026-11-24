@@ -3,8 +3,9 @@ import rawScenario from "../data/scenario.json";
 import { validateScenario } from "../data/validateScenario";
 import { configureCards, createInitialState, experienceReducer, type ExperienceState } from "../app/experienceReducer";
 import { selectAnswer, selectVisibleAnswer } from "../app/selectors";
-import { isAligned, nearestWords } from "../data/vectorSpace";
-import { linksFrom, strongestLink } from "../data/attention";
+import { attentionHeads, linksFrom, mergeGroup, strongestLink } from "../data/attention";
+import { questionProblem } from "../data/questionChain";
+import type { SceneId } from "../app/sceneOrder";
 
 const scenario = validateScenario(rawScenario);
 
@@ -13,7 +14,7 @@ function finishEntry(state: ExperienceState): ExperienceState {
   return experienceReducer(state, { type: "TRANSITION_READY", transitionId: state.transitionId, meta: { runId: state.runId, sceneInstanceId: state.sceneInstanceId } });
 }
 
-function sceneState(scene: "attention" | "generation"): ExperienceState {
+function sceneState(scene: SceneId): ExperienceState {
   return finishEntry(experienceReducer(createInitialState(scenario.id), { type: "LOAD_PRESENTER_FIXTURE", scene, scenario }));
 }
 
@@ -21,69 +22,88 @@ function metaOf(state: ExperienceState) {
   return { runId: state.runId, sceneInstanceId: state.sceneInstanceId };
 }
 
-describe("station 2 star field", () => {
-  function vectorState(): ExperienceState {
-    return finishEntry(experienceReducer(createInitialState(scenario.id), { type: "LOAD_PRESENTER_FIXTURE", scene: "vector", scenario }));
-  }
-
-  it("refuses to lock until the asked-for token is turned into the aiming band", () => {
-    let state = vectorState();
-    const target = scenario.vectorSpace.lockOrder[0];
-    expect(isAligned(scenario.vectorSpace.tokenPositions[target], state.vector.angle)).toBe(false);
-    expect(experienceReducer(state, { type: "VECTOR_LOCK", scenario })).toBe(state);
-    let turns = 0;
-    while (!isAligned(scenario.vectorSpace.tokenPositions[target], state.vector.angle) && turns < 80) {
-      state = experienceReducer(state, { type: "VECTOR_ROTATE", delta: 0.12 });
-      turns += 1;
-    }
-    expect(turns).toBeLessThan(80);
-    state = experienceReducer(state, { type: "VECTOR_LOCK", scenario });
-    expect(state.vector.lockedTokenIds).toEqual([target]);
+describe("station 2 star-cluster gravity", () => {
+  it("has a structure and a feeling head besides the overall one, each pulling 想念 toward different stars", () => {
+    const heads = attentionHeads(scenario);
+    expect(heads.map((head) => head.name)).toEqual(["整體", "結構", "情緒"]);
+    expect(strongestLink(scenario, "t04", 0).tokenId).toBe("t06");
+    expect(strongestLink(scenario, "t04", 1).tokenId).toBe("t03");
+    expect(mergeGroup(scenario, "t04", 1)).toEqual(["t04", "t03", "t05"]);
   });
 
-  it("links a locked word to its nearest stars, with the far-away 黑洞 never among them", () => {
-    for (const id of scenario.vectorSpace.lockOrder) {
-      const near = nearestWords(scenario, id).map((word) => word.text);
-      expect(near).toHaveLength(scenario.vectorSpace.neighborCount);
-      expect(near).not.toContain("黑洞");
-    }
-    expect(nearestWords(scenario, "t04").map((word) => word.text)).toEqual(["記憶", "距離", "愛"]);
-  });
-});
-
-describe("station 3 attention guessing", () => {
-  const keywords = scenario.attention.keywordTokenIds;
-
-  it("records a guess, reveals the strongest link, then moves to the next word until all are found", () => {
-    let state = sceneState("attention");
-    expect(state.attention).toMatchObject({ round: 0, revealed: false, complete: false });
-    // The focus word cannot be its own guess.
-    expect(experienceReducer(state, { type: "ATTENTION_GUESS", scenario, tokenId: keywords[0] })).toBe(state);
-    expect(experienceReducer(state, { type: "ATTENTION_NEXT", scenario })).toBe(state);
-    state = experienceReducer(state, { type: "ATTENTION_GUESS", scenario, tokenId: "t03" });
-    expect(state.attention.revealed).toBe(true);
-    expect(state.attention.guesses[0]).toMatchObject({ focusId: "t04", guessId: "t03", strongestId: "t06", correct: false });
-    expect(experienceReducer(state, { type: "ATTENTION_GUESS", scenario, tokenId: "t06" })).toBe(state);
-    state = experienceReducer(state, { type: "ATTENTION_NEXT", scenario });
-    expect(state.attention).toMatchObject({ round: 1, revealed: false });
-    state = experienceReducer(state, { type: "ATTENTION_GUESS", scenario, tokenId: "t04" });
-    expect(state.attention.guesses[1]).toMatchObject({ focusId: "t01", strongestId: "t04", correct: true });
-    state = experienceReducer(state, { type: "ATTENTION_NEXT", scenario });
-    state = experienceReducer(state, { type: "ATTENTION_GUESS", scenario, tokenId: "t04" });
-    state = experienceReducer(state, { type: "ATTENTION_NEXT", scenario });
-    expect(state.attention.complete).toBe(true);
-    expect(state.attention.guesses.map((guess) => guess.strongestId)).toEqual(["t06", "t04", "t04"]);
-  });
-
-  it("measures link strength without the word's look at itself", () => {
+  it("measures beam strength without the star's pull on itself", () => {
     const links = linksFrom(scenario, "t04");
     expect(links.some((link) => link.tokenId === "t04")).toBe(false);
     expect(links.reduce((sum, link) => sum + link.weight, 0)).toBeCloseTo(1);
-    expect(strongestLink(scenario, "t04")).toMatchObject({ text: "人", tokenId: "t06" });
+  });
+
+  it("grabs, releases, turns the head knob, and only collapses after a star was grabbed", () => {
+    let state = sceneState("vector");
+    expect(state.gravity).toMatchObject({ grabbedId: null, head: 0, mergedIds: [] });
+    expect(experienceReducer(state, { type: "GRAVITY_COLLAPSE", scenario })).toBe(state);
+    state = experienceReducer(state, { type: "GRAVITY_GRAB", scenario, tokenId: "t04" });
+    expect(state.gravity.grabbedId).toBe("t04");
+    state = experienceReducer(state, { type: "GRAVITY_TURN_HEAD", scenario, delta: -1 });
+    expect(state.gravity.head).toBe(2); // the knob wraps around
+    state = experienceReducer(state, { type: "GRAVITY_TURN_HEAD", scenario, delta: 1 });
+    state = experienceReducer(state, { type: "GRAVITY_TURN_HEAD", scenario, delta: 1 });
+    expect(state.gravity).toMatchObject({ head: 1, headTurns: 3 });
+    state = experienceReducer(state, { type: "GRAVITY_RELEASE" });
+    expect(state.gravity.grabbedId).toBeNull();
+    // Released, but the last star grabbed still collapses under the current head.
+    state = experienceReducer(state, { type: "GRAVITY_COLLAPSE", scenario });
+    expect(state.gravity.mergedIds).toEqual(["t04", "t03", "t05"]);
+    // After the merge the cluster is settled.
+    expect(experienceReducer(state, { type: "GRAVITY_GRAB", scenario, tokenId: "t01" })).toBe(state);
+    expect(experienceReducer(state, { type: "GRAVITY_TURN_HEAD", scenario, delta: 1 })).toBe(state);
+  });
+
+  it("ignores unknown stars and the same star grabbed twice", () => {
+    let state = sceneState("vector");
+    expect(experienceReducer(state, { type: "GRAVITY_GRAB", scenario, tokenId: "nope" })).toBe(state);
+    state = experienceReducer(state, { type: "GRAVITY_GRAB", scenario, tokenId: "t02" });
+    expect(experienceReducer(state, { type: "GRAVITY_GRAB", scenario, tokenId: "t02" })).toBe(state);
+    state = experienceReducer(state, { type: "GRAVITY_GRAB", scenario, tokenId: "t04" });
+    expect(state.gravity.grabHistory).toEqual(["t02", "t04"]);
   });
 });
 
-describe("station 4 pump generation", () => {
+describe("station 4 output hand-off", () => {
+  it("checks the question: not blank, at most 20 characters", () => {
+    expect(questionProblem("   ")).not.toBeNull();
+    expect(questionProblem("一".repeat(21))).not.toBeNull();
+    expect(questionProblem("一".repeat(20))).toBeNull();
+  });
+
+  it("submits once, when the question is valid and the marble is in, in either order", () => {
+    let state = sceneState("output");
+    state = experienceReducer(state, { type: "OUTPUT_MARBLE_IN" });
+    expect(state.output).toMatchObject({ marbleIn: true, sent: false });
+    expect(experienceReducer(state, { type: "OUTPUT_MARBLE_IN" })).toBe(state);
+    state = experienceReducer(state, { type: "OUTPUT_SET_QUESTION", text: "一".repeat(21), via: "typed" });
+    expect(state.output.sent).toBe(false);
+    state = experienceReducer(state, { type: "OUTPUT_SET_QUESTION", text: " 人可以真正忘記一件事嗎？ ", via: "typed" });
+    expect(state.output).toMatchObject({ sent: true, question: "人可以真正忘記一件事嗎？" });
+    expect(experienceReducer(state, { type: "OUTPUT_SET_QUESTION", text: "改掉", via: "typed" })).toBe(state);
+
+    let other = sceneState("output");
+    other = experienceReducer(other, { type: "OUTPUT_SET_QUESTION", text: "長大以後，夢想會消失嗎？", via: "card" });
+    expect(other.output.sent).toBe(false);
+    other = experienceReducer(other, { type: "OUTPUT_MARBLE_IN" });
+    expect(other.output).toMatchObject({ sent: true, via: "card" });
+  });
+
+  it("lets the next visitor in only after the question was handed on", () => {
+    let state = sceneState("output");
+    expect(experienceReducer(state, { type: "REQUEST_RESTART" })).toBe(state);
+    state = experienceReducer(state, { type: "OUTPUT_SET_QUESTION", text: "為什麼會想家？", via: "typed" });
+    state = experienceReducer(state, { type: "OUTPUT_MARBLE_IN" });
+    state = experienceReducer(state, { type: "REQUEST_RESTART" });
+    expect(state).toMatchObject({ scene: "output", scenePhase: "exiting", transitionMode: "restart", transitionTarget: "input" });
+  });
+});
+
+describe("station 3 pump generation", () => {
   it("starts with an empty answer line: every word comes out of the pump", () => {
     const state = sceneState("generation");
     expect(state.generation).toMatchObject({ pumpCount: 0, releasedCount: 0, appendedCount: 0, complete: false });
@@ -151,10 +171,11 @@ describe("station title cards", () => {
     expect(state.card).toEqual({ kind: "intro", scene: "tokenization" });
   });
 
-  it("has no cards on the summary and none when cards are off", () => {
+  it("has an intro card on every one of the five stations, and none when cards are off", () => {
     configureCards(true);
-    const summary = finishEntry(experienceReducer(createInitialState(scenario.id), { type: "LOAD_PRESENTER_FIXTURE", scene: "summary", scenario }));
-    expect(summary.card).toBeNull();
+    for (const scene of ["input", "tokenization", "vector", "generation", "output"] as const) {
+      expect(sceneState(scene).card).toEqual({ kind: "intro", scene });
+    }
     configureCards(false);
     expect(finishEntry(createInitialState(scenario.id)).card).toBeNull();
   });
@@ -162,18 +183,22 @@ describe("station title cards", () => {
 
 describe("presenter and restart", () => {
   it("injects a complete safe path for downstream presenter jumps", () => {
-    const state = experienceReducer(createInitialState(scenario.id), { type: "LOAD_PRESENTER_FIXTURE", scene: "summary", scenario });
+    const state = experienceReducer(createInitialState(scenario.id), { type: "LOAD_PRESENTER_FIXTURE", scene: "output", scenario });
     expect(state.generation.complete).toBe(true);
+    expect(state.gravity.mergedIds).toEqual(mergeGroup(scenario, scenario.attention.keywordTokenIds[0]));
     expect(selectAnswer(state, scenario)?.answerId).toBe(scenario.answer.id);
   });
 
-  it("uses the short restart transition for Summary while emergency reset invalidates it immediately", () => {
-    let state = finishEntry(experienceReducer(createInitialState(scenario.id), { type: "LOAD_PRESENTER_FIXTURE", scene: "summary", scenario }));
-    state = experienceReducer(state, { type: "REQUEST_SUMMARY_RESTART" });
-    expect(state).toMatchObject({ scene: "summary", scenePhase: "exiting", transitionMode: "restart", transitionVisualPhase: "locking" });
+  it("uses the short restart transition after the hand-off while emergency reset invalidates it immediately", () => {
+    let state = sceneState("output");
+    state = experienceReducer(state, { type: "OUTPUT_SET_QUESTION", text: "為什麼會想家？", via: "typed" });
+    state = experienceReducer(state, { type: "OUTPUT_MARBLE_IN" });
+    state = experienceReducer(state, { type: "REQUEST_RESTART" });
+    expect(state).toMatchObject({ scene: "output", scenePhase: "exiting", transitionMode: "restart", transitionVisualPhase: "locking" });
     const transitionId = state.transitionId!;
     const reset = experienceReducer(state, { type: "RESET_EXPERIENCE" });
     expect(reset).toMatchObject({ scene: "input", scenePhase: "entering", transitionMode: "entry", transitionVisualPhase: "blackHold" });
+    expect(reset.output.sent).toBe(false);
     const stale = experienceReducer(reset, { type: "TRANSITION_VISUAL_PHASE", phase: "coreReady", transitionId, meta: { runId: state.runId, sceneInstanceId: state.sceneInstanceId } });
     expect(stale).toBe(reset);
   });

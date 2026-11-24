@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test("WebGL mode keeps one canvas through the star field, the attention links and the pump", async ({ page }, testInfo) => {
+test("WebGL mode keeps one canvas through the star cluster and the pump", async ({ page }, testInfo) => {
   const externalRequests: string[] = [];
   page.on("request", (request) => {
     const url = new URL(request.url());
@@ -13,13 +13,10 @@ test("WebGL mode keeps one canvas through the star field, the attention links an
   await page.getByLabel("場景").selectOption("vector");
   await page.getByRole("button", { name: "跳至所選場景" }).click();
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 9_000 });
-  await expect(page.locator(".star-word")).toHaveCount(121);
-  await page.screenshot({ path: testInfo.outputPath("vector-webgl-1366x768.png") });
-  await page.keyboard.press("d");
-  await page.getByLabel("場景").selectOption("attention");
-  await page.getByRole("button", { name: "跳至所選場景" }).click();
-  await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 9_000 });
-  await page.screenshot({ path: testInfo.outputPath("attention-webgl-1366x768.png") });
+  await expect(page.locator(".ref-star")).toHaveCount(121);
+  await page.getByRole("button", { name: /^想念，編號/u }).click();
+  await expect(page.locator(".gravity-beams line")).toHaveCount(6);
+  await page.screenshot({ path: testInfo.outputPath("gravity-webgl-1366x768.png") });
   await page.keyboard.press("d");
   await page.getByLabel("場景").selectOption("generation");
   await page.getByRole("button", { name: "跳至所選場景" }).click();

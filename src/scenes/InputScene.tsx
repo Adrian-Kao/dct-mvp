@@ -132,14 +132,16 @@ export function InputScene() {
         ? faceMissing ? "請正對鏡頭，站在地上的腳印上。" : "掃描中，請保持不動。"
         : phase === "complete"
           ? "掃描完成。你現在是一個語言模型。"
-          : "有人問了一個問題。";
+          : phase === "absorbing"
+            ? "收到一個輸入。模型，開始處理。"
+            : "有人問了一個問題。";
 
   return (
     <div className={`scene-shell input-shell entrance-${phase}`} data-input-phase={phase}>
       <SceneHeading eyebrow="站 0 · INPUT 入口" title={done ? "你現在是一個語言模型。" : "成為 AI"} />
       <MissionCard
         station="站 0 · 入口"
-        task="站到鏡頭前，讓系統把你掃描成一個由節點組成的虛擬影像。從這一刻起，你就是 AI。"
+        task="站到鏡頭前，讓系統把輪廓掃描成一個由節點組成的虛擬影像。從這一刻起，你就是 AI。"
         steps={[
           { text: "面對鏡頭，等掃描光線由上而下掃過", done: done },
           { text: "掃描完成後，點選發光的彈珠 token", done: phase === "absorbing" },

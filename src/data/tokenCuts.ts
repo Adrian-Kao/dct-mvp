@@ -81,7 +81,7 @@ export function resolveSlash(scenario: ScenarioFixture, hit: SlashHit, done: num
   }
   const tokenIndex = tokenIndexAt(scenario, hit.boundary);
   const token = scenario.inputTokens[tokenIndex]?.text ?? "";
-  return { result: "bounce", tokenIndex, message: `彈開了！「${token}」是同一塊 token，tokenizer 不會從中間切開。${tip}` };
+  return { result: "bounce", tokenIndex, message: `彈開了！模型不是照意思切，而是照它學過的片段切：「${token}」是同一塊 token。${tip}` };
 }
 
 /** The keyboard / gyro blade can't aim, so a swing always lands on the next real seam, left to right. */

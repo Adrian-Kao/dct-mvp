@@ -15,9 +15,8 @@ interface TransferPath {
   enterDirection: "up" | "right" | "down";
 }
 
-function pathFor(from: SceneId, to: SceneId): TransferPath {
+function pathFor(from: SceneId): TransferPath {
   if (from === "input") return { exit: [0.5, -0.2], enterStart: [0.5, 1.2], exitDirection: "up", enterDirection: "up" };
-  if (from === "output" && to === "summary") return { exit: [0.5, 1.2], enterStart: [0.5, -0.2], exitDirection: "down", enterDirection: "down" };
   return { exit: [1.2, 0.5], enterStart: [-0.2, 0.5], exitDirection: "right", enterDirection: "right" };
 }
 
@@ -78,8 +77,7 @@ export function TransitionController() {
     const oldMeta = { runId, sceneInstanceId: oldInstance };
     const newMeta = { runId, sceneInstanceId: newInstance };
     const from = activeSnapshot?.from ?? state.scene;
-    const to = activeSnapshot?.to ?? state.scene;
-    const path = pathFor(from, to);
+    const path = pathFor(from);
     const reduced = activeSnapshot?.reducedMotion ?? state.settings.reducedMotion;
     const speed = reduced ? 0.24 : 1;
     const retainedDots = gsap.utils.toArray<HTMLElement>("[data-retained-dot='true']", root);

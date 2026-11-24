@@ -158,7 +158,7 @@ export function TokenizationScene() {
   };
 
   const hint = complete
-    ? "全部切完了！每一塊都翻面變成編號。"
+    ? `系統：${scenario.inputTokens.length} 個 token。對模型來說，這句話現在是 ${scenario.inputTokens.length} 個數字。`
     : message ?? "按住滑鼠，像揮刀一樣劃過飛起來的句子（或按 Space 揮一刀）。";
 
   return (
@@ -166,14 +166,14 @@ export function TokenizationScene() {
       <SceneHeading eyebrow="站 1 · TOKENIZATION 切字" title="把問題切開：AI 一塊一塊讀。" />
       <MissionCard
         station="站 1 · 切字"
-        task="彈珠裂開，問題被拋到空中。揮刀把句子劈開，看看 AI 會把它切成哪幾塊。"
+        task="模型讀不懂一整句話。把它切開：彈珠裂開，問題被拋到空中，揮刀把句子劈開。"
         steps={[
           { text: "按住滑鼠，揮刀劃過飛起來的句子", keys: ["拖曳", "Space"], done: slashes > 0 },
           { text: "只有劈在 tokenizer 的切縫上才會裂開；劈在字中間會彈開", done: done.length > 0 },
           { text: `把句子全部切開（${done.length} / ${cuts.length} 刀）`, done: complete },
           { text: "切下的字片掉到下方，翻面變成數字編號", done: complete },
         ]}
-        learned="切在哪裡由 tokenizer 決定，不是你。AI 讀到的不是文字，而是一串編號；同一個字（人）永遠是同一個編號。"
+        learned="AI 不是把一句話當成整體理解，而是先切成片段、轉成編號。切在哪裡由 tokenizer 決定；同一個字（人）永遠是同一個編號。"
         showLearned={complete}
       />
 

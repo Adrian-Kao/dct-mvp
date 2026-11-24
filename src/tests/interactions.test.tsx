@@ -17,14 +17,14 @@ describe("core interactions", () => {
     expect(screen.queryByText("為什麼人會想念一個人？")).not.toBeInTheDocument();
   });
 
-  it("opens the presenter panel with D and safely jumps to a complete summary", () => {
+  it("opens the presenter panel with D and safely jumps to the output chat box", () => {
     render(<ExperienceProvider><App /></ExperienceProvider>);
     fireEvent.keyDown(window, { key: "d" });
     expect(screen.getByRole("complementary", { name: "演示工具" })).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("場景"), { target: { value: "summary" } });
+    fireEvent.change(screen.getByLabelText("場景"), { target: { value: "output" } });
     fireEvent.click(screen.getByRole("button", { name: "跳至所選場景" }));
-    expect(screen.getByText("路徑收據")).toBeInTheDocument();
-    expect(screen.getByText("演示預設路徑")).toBeInTheDocument();
-    expect(screen.getByText("missing-someone-answer-v1")).toBeInTheDocument();
+    expect(screen.getByText("為什麼人會想念一個人？")).toBeInTheDocument();
+    expect(screen.getByText(/想念一個人，是因為/u)).toBeInTheDocument();
+    expect(screen.getByText(/這個答案由模型生成。但這個問題對提問的人代表什麼，模型不知道。/u)).toBeInTheDocument();
   });
 });

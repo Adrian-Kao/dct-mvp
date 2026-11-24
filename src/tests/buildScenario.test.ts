@@ -3,7 +3,7 @@ import { Tiktoken } from "js-tiktoken/lite";
 import o200k from "js-tiktoken/ranks/o200k_base";
 import { draftScenario, layoutVectorSpace, neighborsOf } from "../admin/buildScenario";
 import { createTokenizer } from "../admin/tokenizer";
-import { clueHits, cluesFor } from "../data/clues";
+import { attentionHeads } from "../data/attention";
 import { cutOffsets } from "../data/tokenCuts";
 import { validateScenario } from "../data/validateScenario";
 
@@ -20,18 +20,18 @@ describe("back office: build a scenario from a new question", () => {
     expect(tokenizer.cut(question, "word").join("")).toBe(question);
   });
 
-  it("produces a valid scenario whose clue words show up in the answer", () => {
+  it("produces a valid scenario with reference stars and three attention heads", () => {
     const scenario = validateScenario(draftScenario({ question, answer, questionPieces: tokenizer.cut(question, "word"), answerPieces: tokenizer.cut(answer, "word") }, tokenizer));
     expect(scenario.inputTokens.map((token) => token.text).join("")).toBe(question);
     expect(cutOffsets(scenario).length).toBe(scenario.inputTokens.length - 1);
     expect(scenario.vectorSpace.lockOrder.length).toBeGreaterThanOrEqual(2);
-    const hits = clueHits(answer, cluesFor(scenario, scenario.vectorSpace.lockOrder));
-    expect(hits.length).toBeGreaterThanOrEqual(3);
     expect(scenario.attention.keywordTokenIds.length).toBeGreaterThan(0);
-    Object.values(scenario.attention.weights).forEach((row) => expect(row.reduce((sum, value) => sum + value, 0)).toBeCloseTo(1));
+    const heads = attentionHeads(scenario);
+    expect(heads.map((head) => head.name)).toEqual(["整體", "結構", "情緒"]);
+    heads.forEach((head) => Object.values(head.weights).forEach((row) => expect(row.reduce((sum, value) => sum + value, 0)).toBeCloseTo(1)));
   });
 
-  it("puts the clue words the operator typed right next to their word", () => {
+  it("puts the reference words the operator typed right next to their word", () => {
     const scenario = validateScenario(draftScenario({ question, answer, questionPieces: tokenizer.cut(question, "word"), answerPieces: tokenizer.cut(answer, "word") }, tokenizer));
     const [first] = scenario.vectorSpace.lockOrder;
     const vectorSpace = layoutVectorSpace(scenario.inputTokens, scenario.vectorSpace.lockOrder, { ...neighborsOf(scenario), [first]: ["機器人", "未來", "薪水"] }, scenario.seed);

@@ -2,10 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useExperience } from "../app/ExperienceProvider";
 import { selectVisibleAnswer } from "../app/selectors";
 import { MissionCard } from "../components/MissionCard";
-import { ClueBag } from "../components/ClueBag";
-import { ClueText } from "../components/ClueText";
 import { SceneHeading } from "../components/SceneHeading";
-import { clueHits, cluesFor } from "../data/clues";
 import type { GuardMeta } from "../app/experienceReducer";
 import type { ScenarioFixture } from "../data/scenarioTypes";
 import { motionDurations } from "../visual/visualConfig";
@@ -54,7 +51,7 @@ export function GenerationScene() {
     window.setTimeout(() => setPressed(false), 140);
   }, [complete, dispatch, meta, ready, scenario]);
 
-  // Keyboard stands in for the station 4 hand pump sensor: one key press = one pump.
+  // Keyboard stands in for the station 3 hand pump sensor: one key press = one pump.
   useEffect(() => {
     if (!ready) return;
     const handleKey = (event: KeyboardEvent) => {
@@ -83,44 +80,38 @@ export function GenerationScene() {
   }
   const lastToken = appendedCount > 0 ? scenario.answer.tokens[appendedCount - 1] : "";
   const before = visible.slice(0, visible.length - lastToken.length);
-  const clues = cluesFor(scenario, state.vector.lockedTokenIds);
-  const clueWords = clues.flatMap((clue) => clue.words);
-  const hits = clueHits(visible, clues);
-  const newestHit = hits.find((hit) => lastToken.includes(hit.word) || (before + lastToken).endsWith(hit.word));
 
   return (
     <div className="scene-shell generation-shell" data-pump-released={releasedCount} data-pump-appended={appendedCount} data-generation-complete={complete}>
-      <SceneHeading eyebrow="站 4 · GENERATION 生成" title="答案不是一次寫好的。" />
+      <SceneHeading eyebrow="站 3 · GENERATION 生成" title="答案不是一次寫好的。" description="每一個字，都要再跑一次剛剛的所有步驟。" />
       <MissionCard
-        station="站 4 · 生成"
-        task="答案要用水泵一塊一塊壓出來：每壓出一塊字，都要再跑一次剛剛的所有步驟。"
+        station="站 3 · 生成"
+        task="持續按壓水泵。每壓一下，水槽底部冒出一個水泡，水泡裡包著答案的下一個字。"
         steps={[
           { text: "按壓水泵", keys: ["Space", "↓"], done: state.generation.pumpCount > 0 },
           { text: "水泡浮到水面破掉，字就接到答案後面", done: appendedCount > 0 },
           { text: "一直壓，直到答案完成；停下來，生成也會停住", done: complete },
         ]}
-        learned="每一塊字背後都是一整套計算（切字、向量、抽詞），而計算需要能源。"
+        learned="答案是一個字一個字「冒」出來的，每個字背後都是一整套計算（切字、向量、注意力），而計算需要能源。"
         showLearned={complete}
       />
 
       <section className="answer-line" aria-label="答案列" aria-live="polite" data-entry-target="true" data-entry-order="1">
         <p>
-          <ClueText text={before} words={clueWords} />
-          {lastToken && <mark key={appendedCount} className={`answer-new-token${newestHit ? " is-clue" : ""}`}>{lastToken}</mark>}
+          <span>{before}</span>
+          {lastToken && <mark key={appendedCount} className="answer-new-token">{lastToken}</mark>}
           {!complete && <i className="typing-caret" aria-hidden="true" />}
         </p>
       </section>
-      {newestHit && <p className="clue-toast" role="status">「{newestHit.word}」來自你在站 2 從「{newestHit.from}」找到的線索</p>}
 
       <section className={`pump-tank${inFlight.length ? " is-flowing" : ""}${complete ? " is-still" : ""}`} aria-hidden="true" data-entry-target="true" data-entry-order="2">
         <div className="pump-water" style={{ ["--flow" as string]: Math.min(1, inFlight.length / 5).toFixed(2) }} />
         {inFlight}
       </section>
 
-      <ClueBag clues={clues} used={hits.map((hit) => hit.word)} />
       <div className="generation-controls" data-entry-target="true" data-entry-order="3">
         <p className="interaction-hint" role="status">
-          {complete ? "最後一個水泡破掉了，水面平靜下來。" : state.generation.pumpCount === 0 ? <>按壓水泵，讓下一個字冒出來（鍵盤 <kbd>Space</kbd> 或 <kbd>↓</kbd>）</> : "壓得越快，答案長得越快；停下來，生成也會停住。"}
+          {complete ? <><b className="system-inline">系統：生成完成。</b> 最後一個水泡破掉了，水面平靜下來。</> : state.generation.pumpCount === 0 ? <>按壓水泵，讓下一個字冒出來（鍵盤 <kbd>Space</kbd> 或 <kbd>↓</kbd>）</> : "壓得越快，答案長得越快；停下來，生成也會停住。"}
         </p>
         <button type="button" className={`pump-button${pressed ? " is-pressed" : ""}`} disabled={!ready || complete} onClick={pump}>
           壓一下

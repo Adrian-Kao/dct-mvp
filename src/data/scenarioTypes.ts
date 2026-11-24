@@ -13,11 +13,12 @@ export interface VectorWord {
 }
 
 export interface VectorSpaceFixture {
-  /** Order in which station 2 asks the visitor to lock question tokens. */
+  /** Question tokens that get faint reference stars (記憶、距離、愛……) placed around them. */
   lockOrder: string[];
+  /** Legacy (from the old lock-the-star game); kept so older JSON files still load. */
   minLocks: number;
   maxLocks: number;
-  /** How many nearest words get a glowing line when a token is locked. */
+  /** How many nearest reference words are named for each of those tokens. */
   neighborCount: number;
   /** Where each question token lands in the star field. Repeated text shares a position. */
   tokenPositions: Record<string, Vec3>;
@@ -25,15 +26,27 @@ export interface VectorSpaceFixture {
   words: VectorWord[];
 }
 
+export interface AttentionHead {
+  /** Interpretive name of this head's "law of the universe", e.g. 結構 / 情緒. Illustrative only. */
+  name: string;
+  /** Same shape as AttentionFixture.weights. */
+  weights: Record<string, number[]>;
+}
+
 export interface AttentionFixture {
-  /** Station 3 rounds, in order: each one asks "which word does this token care about most?" */
+  /** Station 2: stars that glow as a good first grab. */
   keywordTokenIds: string[];
   /**
    * Illustrative attention rows: weights[queryTokenId][i] is how much the
    * query token attends to inputTokens[i]. Each row adds up to 1.
    */
   weights: Record<string, number[]>;
-  /** Optional plain-language reading of what a token's strongest link means (shown after the guess). */
+  /**
+   * Station 2's attention-head knob. Each head is one "law"; when missing, the knob turns through
+   * `weights` plus two heads derived from it (see attentionHeads()).
+   */
+  heads?: AttentionHead[];
+  /** Legacy: plain-language notes from the old guessing game. No longer shown. */
   notes?: Record<string, string>;
 }
 
@@ -51,7 +64,7 @@ export interface ScenarioFixture {
   probabilitiesAreIllustrative: boolean;
   inputTokens: InputToken[];
   vectorSpace: VectorSpaceFixture;
-  /** Legacy attention table (no longer shown; kept so older JSON files still load). */
+  /** Station 2 gravity beams: illustrative attention weights, one table per head. */
   attention: AttentionFixture;
   answer: AnswerFixture;
 }

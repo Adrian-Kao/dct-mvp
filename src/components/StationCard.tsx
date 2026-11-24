@@ -20,7 +20,8 @@ export function StationCard() {
   const leaving = cardKey !== "" && leavingKey === cardKey;
 
   const text = content ? content.title + content.lines.join("") : "";
-  const holdMs = reduced ? 2600 : 1400 + text.length * CHAR_MS + 1800;
+  // Long enough to read the voice guide captions after they finish typing.
+  const holdMs = reduced ? 2600 : 1400 + text.length * CHAR_MS + Math.max(1800, text.length * 40);
 
   const leave = useCallback(() => {
     if (leaving || performance.now() - shownAt.current < MIN_SKIP_MS) return;

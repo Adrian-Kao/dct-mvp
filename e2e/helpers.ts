@@ -1,18 +1,5 @@
 import { expect, type Page } from "@playwright/test";
 
-/** Spin the station 2 star field with the arrow key until the asked-for token is in the aiming band, then lock it. */
-export async function lockNextVectorToken(page: Page) {
-  const shell = page.locator(".vector-shell");
-  const before = Number(await shell.getAttribute("data-vector-locked"));
-  for (let turn = 0; turn < 80; turn += 1) {
-    if ((await shell.getAttribute("data-vector-aligned")) === "true") break;
-    await page.keyboard.press("ArrowRight");
-  }
-  await expect(shell).toHaveAttribute("data-vector-aligned", "true");
-  await page.getByRole("button", { name: "鎖定", exact: true }).click();
-  await expect(shell).toHaveAttribute("data-vector-locked", String(before + 1));
-}
-
 /** Station 1: swing the keyboard "blade" until the sentence is cut into all its tokens. */
 export async function sliceSentence(page: Page) {
   const shell = page.locator(".tokenization-shell");
@@ -25,15 +12,25 @@ export async function sliceSentence(page: Page) {
   await expect(shell).toHaveAttribute("data-slice-complete", "true");
 }
 
-/** Station 3: for every focus word, pull a line (Space on the current choice) and then move on. */
-export async function guessAllLinks(page: Page) {
-  const shell = page.locator(".attention-shell");
+/** Station 2: grab the glowing star (Space), turn the head knob (↑), press 塌縮 (Enter) and wait for the new star. */
+export async function grabAndCollapse(page: Page) {
+  const shell = page.locator(".gravity-shell");
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
-  for (let step = 0; step < 10; step += 1) {
-    if ((await shell.getAttribute("data-attention-complete")) === "true") break;
-    const revealed = await shell.getAttribute("data-attention-revealed");
-    await page.keyboard.press("Space");
-    await expect(shell).not.toHaveAttribute("data-attention-revealed", revealed ?? "");
-  }
-  await expect(shell).toHaveAttribute("data-attention-complete", "true");
+  await page.keyboard.press("Space");
+  await expect(shell).toHaveAttribute("data-gravity-grabbed", "t04");
+  await page.keyboard.press("ArrowUp");
+  await expect(shell).toHaveAttribute("data-gravity-head", "1");
+  await page.keyboard.press("Enter");
+  await expect(shell).toHaveAttribute("data-gravity-done", "true", { timeout: 6_000 });
+}
+
+/** Station 4: type a question, drop the marble, see it handed on. */
+export async function handOnQuestion(page: Page, question: string) {
+  const shell = page.locator(".output-shell");
+  await page.getByRole("button", { name: "繼續" }).click();
+  await page.getByRole("button", { name: "繼續" }).click();
+  await expect(shell).toHaveAttribute("data-output-stage", "ask");
+  await page.getByLabel("你真心想問的問題").fill(question);
+  await page.getByRole("button", { name: "把彈珠投入投入孔" }).click();
+  await expect(shell).toHaveAttribute("data-output-sent", "true");
 }

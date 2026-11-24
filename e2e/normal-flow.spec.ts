@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
-import { guessAllLinks, lockNextVectorToken, sliceSentence } from "./helpers";
+import { grabAndCollapse, sliceSentence } from "./helpers";
 
-test("complete reduced-motion 2D flow from entrance scan to personal summary", async ({ page }) => {
+test("complete reduced-motion 2D flow from entrance scan to handing a question on", async ({ page }) => {
   await page.goto("/?renderer=2d");
   await page.waitForFunction(() => document.activeElement?.tagName === "H1");
   await page.keyboard.press("d");
@@ -32,38 +32,19 @@ test("complete reduced-motion 2D flow from entrance scan to personal summary", a
   await sliceSentence(page);
   await expect(page.locator(".token-chip")).toHaveCount(7);
   await expect(page.getByLabel("「想念」→ 編號 117215")).toBeVisible();
+  await expect(page.locator(".slice-console")).toContainText("7 個 token。對模型來說，這句話現在是 7 個數字。");
   await page.getByRole("button", { name: "帶著編號前往站 2" }).click();
 
-  // Station 2: arrow keys turn the star field; the lock only works inside the aiming band.
-  await expect(page.getByRole("heading", { name: /意思的星空/u })).toBeVisible({ timeout: 6_000 });
-  await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
-  const toStation3 = page.getByRole("button", { name: /前往站 3|才能前進/u });
-  await expect(toStation3).toBeDisabled();
-  await lockNextVectorToken(page);
-  await expect(page.locator(".star-word.is-near")).toHaveCount(3);
-  await expect(page.locator(".mission-learned")).toContainText("「意思」就是「距離」");
-  await lockNextVectorToken(page);
-  await page.getByRole("button", { name: "帶著星座前往站 3" }).click();
+  // Station 2: every token is a star; grab one, turn the head knob, collapse into a new star.
+  await expect(page.getByRole("heading", { name: "每個字，都成了一顆星。" })).toBeVisible({ timeout: 6_000 });
+  await expect(page.locator(".progress-band")).toHaveAttribute("data-progress-station", "vector");
+  await grabAndCollapse(page);
+  await expect(page.locator(".new-star")).toContainText("想念 · 會 · 一個");
+  await expect(page.locator(".mission-learned")).toContainText("意思是空間中的距離");
+  await page.getByRole("button", { name: "新星射向站 3" }).click();
 
-  // Station 3: guess which word the glowing word cares about most, then see every link's strength.
-  const attention = page.locator(".attention-shell");
-  await expect(attention).toBeVisible({ timeout: 6_000 });
-  await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
-  await expect(page.locator(".attention-prompt")).toContainText("「想念」最在意問題裡的哪個字？");
-  await page.getByRole("button", { name: "會，編號 5310" }).click();
-  await expect(attention).toHaveAttribute("data-attention-revealed", "true");
-  await expect(page.getByRole("status")).toContainText("它最在意的是「人」（43%）");
-  await expect(page.locator(".attention-link")).toHaveCount(6);
-  await expect(page.locator(".chip-badge.is-strongest")).toHaveText("43%");
-  await guessAllLinks(page);
-  // 想念→人 and 人→想念 share one arc on the relation map.
-  await expect(page.locator(".attention-link.is-strongest")).toHaveCount(2);
-  await expect(page.locator(".attention-board")).toContainText("想念→人 43% · 人→想念 42%");
-  await page.getByRole("button", { name: "帶著關係線前往站 4" }).click();
-
-  // Station 4: no wheel; the answer line starts empty and every pump releases one bubble.
+  // Station 3: the answer line starts empty and every pump releases one bubble.
   await expect(page.getByRole("heading", { name: "答案不是一次寫好的。" })).toBeVisible({ timeout: 6_000 });
-  await expect(page.locator(".prediction-shell")).toHaveCount(0);
   await expect(page.locator(".generation-shell")).toHaveAttribute("data-pump-appended", "0");
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
   const pump = page.getByRole("button", { name: "壓一下" });
@@ -77,14 +58,26 @@ test("complete reduced-motion 2D flow from entrance scan to personal summary", a
   await page.locator("body").click({ position: { x: 5, y: 300 } });
   for (let press = 0; press < 50; press += 1) await page.keyboard.press("Space");
 
-  await expect(page.locator(".answer-card")).toContainText(/想念一個人，是因為/u, { timeout: 10_000 });
-  await expect(page.locator(".clue-legend")).toContainText("記憶（←想念）");
-  await expect(page.locator(".answer-card mark.clue-word").first()).toBeVisible();
+  // Station 4: the familiar chat box, then the visitor becomes a user again and hands a question on.
+  await expect(page.locator(".chat-window")).toContainText(/想念一個人，是因為/u, { timeout: 10_000 });
+  await expect(page.locator(".chat-bubble.is-user")).toContainText("為什麼人會想念一個人？");
+  await expect(page.locator(".system-line")).toHaveText(/這個答案由模型生成。但這個問題對提問的人代表什麼，模型不知道。/u);
+  await expect(page.locator(".progress-band")).toHaveClass(/is-dimmed/u);
+  await page.getByRole("button", { name: "繼續" }).click();
+  await expect(page.locator(".system-line")).toHaveText(/現在，換你問了。/u);
+  await expect(page.locator(".screen-words")).toContainText("你看見的是記憶、情感與意義。");
+  await page.getByRole("button", { name: "繼續" }).click();
+  const field = page.getByLabel("你真心想問的問題");
+  await field.fill("一二三四五六七八九十一二三四五六七八九十一");
+  await expect(page.locator(".ask-field small")).toHaveText("21 / 20");
+  await page.getByRole("button", { name: "把彈珠投入投入孔" }).click();
+  await expect(page.locator(".output-shell")).toHaveAttribute("data-output-sent", "false");
+  await expect(page.locator(".ask-panel [role=status]")).toContainText("最多 20 個字");
+  await page.getByRole("button", { name: "長大以後，夢想會消失嗎？" }).click();
+  await expect(page.locator(".output-shell")).toHaveAttribute("data-output-sent", "true");
+  await expect(page.getByText("你的問題已交給下一個模型。")).toBeVisible();
   await expect(page.locator(".mission-learned")).toContainText("生成答案，不等於理解答案");
-  await page.getByRole("button", { name: "查看這次的路徑" }).click();
-  await expect(page.getByText("missing-someone-answer-v1")).toBeVisible();
-  await expect(page.locator(".receipt")).toContainText("想念 · 人");
-  await expect(page.locator(".receipt")).toContainText("想念→人");
-  await expect(page.locator(".receipt")).toContainText("站 4 壓泵次數");
-  await expect(page.locator(".receipt")).not.toContainText("轉盤");
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem("before-the-answer.question-chain") ?? "[]").map((item: { text: string }) => item.text))).toEqual(["長大以後，夢想會消失嗎？"]);
+  await page.getByRole("button", { name: "下一位入場" }).click();
+  await expect(page.getByRole("button", { name: "不掃描、用預設影像" })).toBeVisible({ timeout: 8_000 });
 });

@@ -21,7 +21,7 @@ export function MissionCard({ station, task, steps, learned, showLearned = false
   return (
     <aside className="mission-card" aria-label={`${station} 任務`} data-entry-target="true" data-entry-order="2">
       <p className="mission-station">{station}</p>
-      <p className="mission-task"><span>你的任務</span>{task}</p>
+      <p className="mission-task"><span>任務</span>{task}</p>
       <ol className="mission-steps">
         {steps.map((step, index) => (
           <li key={index} className={step.done ? "is-done" : ""}>
@@ -33,7 +33,7 @@ export function MissionCard({ station, task, steps, learned, showLearned = false
           </li>
         ))}
       </ol>
-      {learned && showLearned && <p className="mission-learned" role="status"><span>你剛剛學到</span>{learned}</p>}
+      {learned && showLearned && <p className="mission-learned" role="status"><span>這一站的重點</span>{learned}</p>}
     </aside>
   );
 }

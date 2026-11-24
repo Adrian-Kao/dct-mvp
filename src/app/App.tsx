@@ -1,5 +1,4 @@
 import { useState } from "react";
-import { AttentionScene } from "../scenes/AttentionScene";
 import { useExperience } from "./ExperienceProvider";
 import { StageFrame } from "../components/StageFrame";
 import { StationCard } from "../components/StationCard";
@@ -8,10 +7,9 @@ import { StageCanvas } from "../visual/StageCanvas";
 import { FallbackStage2D } from "../visual/FallbackStage2D";
 import { InputScene } from "../scenes/InputScene";
 import { TokenizationScene } from "../scenes/TokenizationScene";
-import { VectorScene } from "../scenes/VectorScene";
+import { StarGravityScene } from "../scenes/StarGravityScene";
 import { GenerationScene } from "../scenes/GenerationScene";
 import { OutputScene } from "../scenes/OutputScene";
-import { SummaryScene } from "../scenes/SummaryScene";
 
 function shouldUse2D(): boolean {
   const params = new URLSearchParams(window.location.search);
@@ -25,11 +23,9 @@ export default function App() {
   const scenes = {
     input: <InputScene key={state.sceneInstanceId} />,
     tokenization: <TokenizationScene key={state.sceneInstanceId} />,
-    vector: <VectorScene key={state.sceneInstanceId} />,
-    attention: <AttentionScene key={state.sceneInstanceId} />,
+    vector: <StarGravityScene key={state.sceneInstanceId} />,
     generation: <GenerationScene key={state.sceneInstanceId} />,
     output: <OutputScene key={state.sceneInstanceId} />,
-    summary: <SummaryScene key={state.sceneInstanceId} />,
   };
   const visual = renderer2d ? (
     <FallbackStage2D state={state} />

@@ -97,7 +97,7 @@ test("Tokenization converges six local data dots into one central transfer orb b
   await page.getByRole("button", { name: "帶著編號前往站 2" }).click();
   await capturePhase(page, "converging", "token-02-six-dots-converging.png");
   await expect(page.locator("[data-retained-dot='true']")).toHaveCount(7);
-  await expect(page.getByRole("heading", { name: /意思的星空/u })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "每個字，都成了一顆星。" })).toBeVisible();
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle");
   await expectRecordedCoreAtStageCenter(page);
   await expectRecordedRightExit(page);

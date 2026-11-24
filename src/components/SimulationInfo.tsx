@@ -27,9 +27,9 @@ export function SimulationInfo({ open, onClose }: Props) {
         <p>這個版本還沒有接上真的語言模型。畫面上的切字、token 編號、星空座標、注意力比例和答案，目前都是預先寫好的示意資料，用來測試體驗流程。</p>
         <ul>
           <li>token 編號是示意數字；之後會換成真實 tokenizer 的 ID。</li>
-          <li>站 2 星空座標是手動排的示意位置；之後會換成真實 embedding 降維到三維的結果。</li>
-          <li>站 3 圓餅比例是示意權重；之後會換成開源模型實際的注意力權重。</li>
-          <li>鍵盤按鍵暫時代替實體裝置：← → 是轉盤，Space 是鎖定鈕或水泵。</li>
+          <li>站 2 星團座標是手動排的示意位置；之後會換成真實 embedding 降維到三維的結果。</li>
+          <li>站 2 光束粗細是示意的注意力權重；「結構」「情緒」等法則名稱是詮釋性的示意，之後會換成開源模型實測挑選的注意力頭。</li>
+          <li>滑鼠與鍵盤暫時代替實體裝置：點星＝握拳抓星、↑ ↓ 是注意力頭旋鈕、Enter 是塌縮按鈕、Space 是水泵。</li>
         </ul>
         <button ref={closeRef} type="button" className="primary-button" onClick={onClose}>回到體驗</button>
       </section>

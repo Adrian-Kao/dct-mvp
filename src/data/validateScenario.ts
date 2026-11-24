@@ -46,7 +46,7 @@ export function validateScenario(value: unknown): ScenarioFixture {
   {
     assert(typeof data.attention === "object" && data.attention !== null, "attention is required");
     const attention = data.attention as Record<string, unknown>;
-    assert(Array.isArray(attention.keywordTokenIds) && attention.keywordTokenIds.length > 0 && attention.keywordTokenIds.length <= 4, "attention.keywordTokenIds needs 1 to 4 rounds");
+    assert(Array.isArray(attention.keywordTokenIds) && attention.keywordTokenIds.length > 0 && attention.keywordTokenIds.length <= 4, "attention.keywordTokenIds needs 1 to 4 stars");
     assert(new Set(attention.keywordTokenIds).size === attention.keywordTokenIds.length, "attention.keywordTokenIds must not repeat");
     attention.keywordTokenIds.forEach((id) => assert(tokenIds.has(id as string), `unknown attention keyword ${String(id)}`));
     assert(typeof attention.weights === "object" && attention.weights !== null, "attention.weights are required");
@@ -58,6 +58,21 @@ export function validateScenario(value: unknown): ScenarioFixture {
       const sum = (row as number[]).reduce((total, weight) => total + weight, 0);
       assert(Math.abs(sum - 1) < 1e-6, `attention.weights.${id} must add to 1 (received ${sum})`);
     });
+    if (attention.heads !== undefined) {
+      assert(Array.isArray(attention.heads) && attention.heads.length >= 1 && attention.heads.length <= 6, "attention.heads needs 1 to 6 heads");
+      attention.heads.forEach((head, h) => {
+        const item = head as Record<string, unknown>;
+        assert(typeof item.name === "string" && item.name.length > 0, `attention.heads[${h}].name is required`);
+        assert(typeof item.weights === "object" && item.weights !== null, `attention.heads[${h}].weights are required`);
+        tokenIds.forEach((id) => {
+          const row = (item.weights as Record<string, unknown>)[id];
+          assert(Array.isArray(row) && row.length === tokenCount, `attention.heads[${h}].weights.${id} must have ${tokenCount} values`);
+          assert(row.every((weight) => typeof weight === "number" && Number.isFinite(weight) && weight > 0), `attention.heads[${h}].weights.${id} weight must be positive`);
+          const sum = (row as number[]).reduce((total, weight) => total + weight, 0);
+          assert(Math.abs(sum - 1) < 1e-3, `attention.heads[${h}].weights.${id} must add to 1 (received ${sum})`);
+        });
+      });
+    }
   }
 
   assert(typeof data.answer === "object" && data.answer !== null, "answer is required");

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState, type ChangeEvent } from "react";
-import { clueHits, cluesFor } from "../data/clues";
+import { loadQuestionChain } from "../data/questionChain";
 import { clearActiveScenario, defaultScenario, loadActiveScenario, saveActiveScenario } from "../data/scenarioStore";
 import type { ScenarioFixture } from "../data/scenarioTypes";
 import { validateScenario } from "../data/validateScenario";
-import { defaultAttention } from "../data/attention";
+import { attentionHeads, defaultAttention } from "../data/attention";
 import { draftScenario, isContent, layoutVectorSpace, neighborsOf, normalizeRow } from "./buildScenario";
 import { loadTokenizer, type CutMode, type Tokenizer } from "./tokenizer";
 import "./admin.css";
@@ -12,11 +12,13 @@ const SEPARATOR = "|";
 const join = (pieces: string[]) => pieces.join(SEPARATOR);
 const split = (text: string) => text.split(SEPARATOR).filter((piece) => piece.length > 0);
 
-/** Make every attention row add up to 100%, then run the exhibition's validator. */
+const normalizeTable = (table: Record<string, number[]>) => Object.fromEntries(Object.entries(table).map(([id, row]) => [id, normalizeRow(row)]));
+
+/** Make every attention row of every head add up to 100%, then run the exhibition's validator. */
 function finalize(draft: ScenarioFixture): ScenarioFixture {
-  const weights = Object.fromEntries(Object.entries(draft.attention.weights).map(([id, row]) => [id, normalizeRow(row)]));
-  const notes = Object.fromEntries(Object.entries(draft.attention.notes ?? {}).filter(([, note]) => note.trim()));
-  return validateScenario({ ...draft, attention: { ...draft.attention, weights, notes } });
+  const heads = attentionHeads(draft).map((head) => ({ name: head.name.trim() || "未命名", weights: normalizeTable(head.weights) }));
+  const { keywordTokenIds } = draft.attention;
+  return validateScenario({ ...draft, attention: { keywordTokenIds, weights: heads[0].weights, heads } });
 }
 
 /** The other token a row cares about most (its look at itself left out), as a share of the rest. */
@@ -41,6 +43,8 @@ export default function AdminApp() {
   const [answerPieces, setAnswerPieces] = useState(join(initial.scenario.answer.tokens));
   const [draft, setDraft] = useState<ScenarioFixture>(initial.scenario);
   const [neighborText, setNeighborText] = useState<Record<string, string>>(() => Object.fromEntries(Object.entries(neighborsOf(initial.scenario)).map(([id, words]) => [id, words.join("、")])));
+  const [headIndex, setHeadIndex] = useState(0);
+  const [chain] = useState(() => loadQuestionChain().slice().reverse());
   const [message, setMessage] = useState<{ kind: "ok" | "error"; text: string } | null>(initial.custom ? { kind: "ok", text: "目前展場使用的是後台存的題目。" } : null);
 
   useEffect(() => {
@@ -104,10 +108,14 @@ export default function AdminApp() {
     setDraft({ ...draft, attention: { ...draft.attention, keywordTokenIds } });
   };
 
+  const heads = attentionHeads(draft);
+  const head = heads[Math.min(headIndex, heads.length - 1)];
+  const setHeads = (next: typeof heads) => setDraft({ ...draft, attention: { ...draft.attention, weights: next[0].weights, heads: next } });
+
   const setWeight = (rowId: string, index: number, percent: number) => {
-    const row = [...draft.attention.weights[rowId]];
+    const row = [...head.weights[rowId]];
     row[index] = Math.max(0.001, percent / 100);
-    setDraft({ ...draft, attention: { ...draft.attention, weights: { ...draft.attention.weights, [rowId]: row } } });
+    setHeads(heads.map((item) => (item === head ? { ...item, weights: { ...item.weights, [rowId]: row } } : item)));
   };
 
   const save = () => {
@@ -154,8 +162,6 @@ export default function AdminApp() {
 
   const tokens = draft.inputTokens;
   const uniqueContent = tokens.filter((token, index) => isContent(token.text) && tokens.findIndex((other) => other.text === token.text) === index);
-  const clues = cluesFor(draft, draft.vectorSpace.lockOrder);
-  const hits = clueHits(draft.answer.tokens.join(""), clues);
 
   return (
     <main className="admin">
@@ -179,7 +185,7 @@ export default function AdminApp() {
         <label className="admin-field">上一位觀眾的問題（站 0 封在彈珠裡，站 1 打開）
           <input value={question} onChange={(event) => setQuestion(event.target.value)} />
         </label>
-        <label className="admin-field">答案（站 4 一塊一塊壓出來，站 5 完整顯示）
+        <label className="admin-field">答案（站 3 用水泵一塊一塊壓出來，站 4 完整顯示）
           <textarea rows={3} value={answer} onChange={(event) => setAnswer(event.target.value)} />
         </label>
         <div className="admin-row">
@@ -198,7 +204,7 @@ export default function AdminApp() {
           <textarea rows={3} value={answerPieces} onChange={(event) => setAnswerPieces(event.target.value)} />
         </label>
         <button type="button" className="admin-primary" disabled={!tokenizer} onClick={generate}>產生每一站</button>
-        <p className="admin-hint">「產生每一站」會重新排好下面站 1 到站 5 的內容（覆蓋目前的修改）。</p>
+        <p className="admin-hint">「產生每一站」會重新排好下面站 1 到站 4 的內容（覆蓋目前的修改）。</p>
       </section>
 
       <section className="admin-card">
@@ -211,19 +217,19 @@ export default function AdminApp() {
       </section>
 
       <section className="admin-card">
-        <h2><span>站 2</span>向量：要鎖定的字，和它們的線索字</h2>
-        <p className="admin-hint">勾選觀眾要鎖定的字（依勾選順序，最多 4 個）。每個字最近的 3 個字就是線索，會在答案裡發亮，所以建議填答案裡出現的詞。改完按「重新排星空」。</p>
+        <h2><span>站 2</span>星團：問題的星，和旁邊淡淡的參照星</h2>
+        <p className="admin-hint">每個 token 都會變成一顆星。勾選要在旁邊放參照星的字（依勾選順序，最多 4 個），填上它附近該出現的參照字（例如「想念」旁邊的記憶、距離、愛），改完按「重新排星空」。</p>
         <table className="admin-table">
-          <thead><tr><th>鎖定</th><th>字</th><th>順序</th><th>線索字（用、分開）</th></tr></thead>
+          <thead><tr><th>放參照星</th><th>字</th><th>順序</th><th>參照字（用、分開）</th></tr></thead>
           <tbody>
             {uniqueContent.map((token) => {
               const order = draft.vectorSpace.lockOrder.indexOf(token.id);
               return (
                 <tr key={token.id}>
-                  <td><input type="checkbox" checked={order >= 0} onChange={() => toggleLock(token.id)} aria-label={`鎖定 ${token.text}`} /></td>
+                  <td><input type="checkbox" checked={order >= 0} onChange={() => toggleLock(token.id)} aria-label={`在 ${token.text} 旁邊放參照星`} /></td>
                   <td>{token.text}</td>
                   <td>{order >= 0 ? order + 1 : "—"}</td>
-                  <td>{order >= 0 ? <input value={neighborText[token.id] ?? ""} onChange={(event) => setNeighborText({ ...neighborText, [token.id]: event.target.value })} aria-label={`${token.text} 的線索字`} /> : <span className="admin-muted">（不鎖定）</span>}</td>
+                  <td>{order >= 0 ? <input value={neighborText[token.id] ?? ""} onChange={(event) => setNeighborText({ ...neighborText, [token.id]: event.target.value })} aria-label={`${token.text} 的參照字`} /> : <span className="admin-muted">（不放）</span>}</td>
                 </tr>
               );
             })}
@@ -231,28 +237,36 @@ export default function AdminApp() {
         </table>
         <div className="admin-row">
           <button type="button" onClick={() => relayout()}>重新排星空</button>
-          <span className="admin-muted">至少鎖 {draft.vectorSpace.minLocks} 個才能前進 · 星空背景字 {draft.vectorSpace.words.length} 個</span>
+          <span className="admin-muted">星空背景字 {draft.vectorSpace.words.length} 個</span>
         </div>
       </section>
 
       <section className="admin-card">
-        <h2><span>站 3</span>注意力：每個字和其他字的關係強度</h2>
-        <p className="admin-hint">每一列是「這個字去看其他字」的比例，存檔時自動調成加起來 100%。打勾的字會變成站 3 的題目（依打勾順序，最多 4 個）：觀眾要猜它最在意哪個字，「最在意」那欄就是正確答案（不算它自己）。</p>
+        <h2><span>站 2</span>引力：每個注意力頭（法則）的光束強度</h2>
+        <p className="admin-hint">觀眾抓住一顆星，它拉向其他星的光束粗細就是這一列的比例（不算它自己），存檔時自動調成加起來 100%。轉動旋鈕會換到下一個注意力頭。按下塌縮時，抓住的星和它拉得最緊的 2 顆星會撞成新星。打勾的星一開始會發光，提示觀眾先抓它。</p>
+        <div className="admin-row" role="tablist" aria-label="注意力頭">
+          {heads.map((item, index) => (
+            <button key={index} type="button" role="tab" aria-selected={item === head} className={item === head ? "admin-primary" : ""} onClick={() => setHeadIndex(index)}>注意力頭 {index + 1}・{item.name}</button>
+          ))}
+          <label className="admin-inline">法則名稱
+            <input value={head.name} onChange={(event) => setHeads(heads.map((item) => (item === head ? { ...item, name: event.target.value } : item)))} aria-label="法則名稱" />
+          </label>
+        </div>
         <div className="admin-scroll">
           <table className="admin-table admin-weights">
-            <thead><tr><th>出題</th><th>由誰去看 ↓ / 被看 →</th>{tokens.map((token) => <th key={token.id}>{token.text}</th>)}<th>最在意</th></tr></thead>
+            <thead><tr><th>先發光</th><th>抓住的星 ↓ / 被拉的星 →</th>{tokens.map((token) => <th key={token.id}>{token.text}</th>)}<th>拉得最緊</th></tr></thead>
             <tbody>
               {tokens.map((row) => {
-                const values = draft.attention.weights[row.id] ?? [];
+                const values = head.weights[row.id] ?? [];
                 const total = values.reduce((sum, value) => sum + value, 0) || 1;
                 const order = draft.attention.keywordTokenIds.indexOf(row.id);
                 const top = strongestOther(tokens, row.id, values);
                 return (
                   <tr key={row.id}>
-                    <td><label className="admin-check"><input type="checkbox" checked={order >= 0} onChange={() => toggleKeyword(row.id)} aria-label={`${row.text} 出題`} />{order >= 0 ? `第 ${order + 1} 題` : ""}</label></td>
+                    <td><label className="admin-check"><input type="checkbox" checked={order >= 0} onChange={() => toggleKeyword(row.id)} aria-label={`${row.text} 先發光`} />{order >= 0 ? "發光" : ""}</label></td>
                     <th scope="row">{row.text}</th>
                     {values.map((value, index) => (
-                      <td key={index}><input type="number" min={0} max={100} step={1} value={Math.round((value / total) * 100)} onChange={(event) => setWeight(row.id, index, Number(event.target.value))} aria-label={`${row.text} 看 ${tokens[index]?.text}`} /></td>
+                      <td key={index}><input type="number" min={0} max={100} step={1} value={Math.round((value / total) * 100)} onChange={(event) => setWeight(row.id, index, Number(event.target.value))} aria-label={`${row.text} 拉 ${tokens[index]?.text}`} /></td>
                     ))}
                     <td className="admin-muted">{top ? `${top.text} ${Math.round(top.share * 100)}%` : ""}</td>
                   </tr>
@@ -261,24 +275,32 @@ export default function AdminApp() {
             </tbody>
           </table>
         </div>
-        <button type="button" onClick={() => setDraft({ ...draft, attention: { ...defaultAttention(tokens, draft.attention.keywordTokenIds), notes: draft.attention.notes } })}>依出題的字重算預設強度</button>
-        {draft.attention.keywordTokenIds.map((id) => {
-          const token = tokens.find((item) => item.id === id);
-          return (
-            <label key={id} className="admin-field">揭曉「{token?.text}」時的白話解釋（可留空）
-              <input value={draft.attention.notes?.[id] ?? ""} onChange={(event) => setDraft({ ...draft, attention: { ...draft.attention, notes: { ...draft.attention.notes, [id]: event.target.value } } })} />
-            </label>
-          );
-        })}
+        <button type="button" onClick={() => { const fresh = defaultAttention(tokens, draft.attention.keywordTokenIds); setDraft({ ...draft, attention: fresh }); }}>全部注意力頭重算預設強度</button>
+        <p className="admin-muted">「結構」「情緒」等法則名稱是詮釋性的示意；展出前請以開源模型實測，挑選「看起來有差異」的注意力頭填入。</p>
       </section>
 
       <section className="admin-card">
-        <h2><span>站 4・5</span>壓泵與輸出</h2>
-        <p className="admin-hint">答案的每一塊都要靠觀眾壓一次泵，共 {draft.answer.tokens.length} 次。發亮的是站 2 線索字（觀眾全部鎖定時）。</p>
+        <h2><span>站 3・4</span>壓泵與輸出</h2>
+        <p className="admin-hint">答案的每一塊都要靠觀眾壓一次泵，共 {draft.answer.tokens.length} 次。站 4 以對話框完整顯示。</p>
         <p className="admin-answer">
-          {draft.answer.tokens.map((piece, index) => <span key={index} className={hits.some((hit) => piece.includes(hit.word)) ? "is-hit" : ""}>{piece}</span>)}
+          {draft.answer.tokens.map((piece, index) => <span key={index}>{piece}</span>)}
         </p>
-        <p className="admin-muted">{hits.length ? `會發亮：${hits.map((hit) => `${hit.word}（←${hit.from}）`).join("、")}` : "目前沒有線索字出現在答案裡，建議到站 2 把答案裡的詞填成線索。"}</p>
+      </section>
+
+      <section className="admin-card">
+        <h2><span>問答鏈</span>觀眾在站 4 留下的問題</h2>
+        <p className="admin-hint">觀眾在出口投入彈珠後，問題會存在這台電腦，成為下一位的 token。原型沒有接模型，展場仍播放上面設定好的題目；要換成某一題，按「用這一題」，填好答案後再按「自動切字」與「產生每一站」。</p>
+        {chain.length ? (
+          <ul className="admin-chain">
+            {chain.map((item) => (
+              <li key={item.at + item.text}>
+                <span>{item.text}</span>
+                <small className="admin-muted">{item.via === "card" ? "快速問題卡" : "自行輸入"} · {new Date(item.at).toLocaleString()}</small>
+                <button type="button" onClick={() => { setQuestion(item.text); setAnswer(""); setMessage({ kind: "ok", text: `已填入「${item.text}」。寫好答案後，按「自動切字」再「產生每一站」。` }); }}>用這一題</button>
+              </li>
+            ))}
+          </ul>
+        ) : <p className="admin-muted">還沒有觀眾留下問題。</p>}
       </section>
     </main>
   );
