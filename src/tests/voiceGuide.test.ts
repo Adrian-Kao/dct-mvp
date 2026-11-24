@@ -54,3 +54,11 @@ describe("voice clips", () => {
     expect(pickChineseVoice([voice("Microsoft Hanhan", "zh-TW"), online])?.name).toBe(online.name);
   });
 });
+
+describe("voice clip list for the generator script", () => {
+  it("scripts/voice-clips.json matches the lines in stationCards.ts", async () => {
+    const { voiceClipList } = await import("../data/stationCards");
+    const saved = (await import("../../scripts/voice-clips.json")).default;
+    expect(saved).toEqual(voiceClipList(scenario));
+  });
+});

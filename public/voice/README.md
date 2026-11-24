@@ -1,5 +1,17 @@
 # 語音錄音檔
 
+## 最快：用微軟自然語音自動生成
+
+```bash
+pip install edge-tts
+python scripts/make-voices.py --samples                     # 三種聲音的試聽，存在 voice-samples/
+python scripts/make-voices.py --voice zh-TW-HsiaoChenNeural # 選好後生成全部台詞到這裡
+```
+
+可加 `--rate -12%`（更慢）、`--pitch -4Hz`（更低沉）調整。需要網路。
+
+## 或是自己錄音
+
 把錄好的語音存成 mp3，檔名照下表放在這個資料夾（`public/voice/`）。有檔案的句子會播錄音，沒有檔案的句子會用電腦內建的中文語音念出來，所以可以一句一句慢慢換。
 
 - 〔問題〕那一句被拆成前後兩段（`output-intro-2a`、`output-intro-2b`），中間的問題本身每次都不一樣，一律由電腦語音念。

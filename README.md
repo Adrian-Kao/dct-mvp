@@ -60,6 +60,15 @@ npm run preview
 ## 語音
 
 - **有錄音檔就播錄音，沒有就用電腦語音。** 錄音檔放在 `public/voice/`，檔名與台詞對照表在 [`public/voice/README.md`](public/voice/README.md)。可以一句一句換，沒錄的句子會繼續用電腦語音。
+- **讓語音不生硬**：用微軟的自然語音（曉臻、曉雨、雲哲）把台詞生成成 mp3：
+
+  ```bash
+  pip install edge-tts
+  python scripts/make-voices.py --samples                     # 先聽三種聲音（voice-samples/）
+  python scripts/make-voices.py --voice zh-TW-HsiaoChenNeural # 生成全部 28 句到 public/voice/
+  ```
+
+  只有站 4 念〔問題〕的那一句要即時念；用 **Edge** 開展場時會自動用同一套自然語音，其他瀏覽器會用電腦內建語音。
 - 電腦語音用的是作業系統內建的中文語音，不用網路。Windows 請到「設定 → 時間與語言 → 語音」加裝「中文（台灣）」；演示工具裡會顯示目前用的是哪個語音。
 - 演示工具（`D`）的「語音引導」可以開關語音、調音量和語速，也可以試聽。設定會存在這台電腦。
 - 瀏覽器規定網頁要先被點過才能出聲。如果開機後第一張字卡沒有聲音，觀眾或工作人員第一次點擊／按鍵會先讓語音開始（不會跳過字卡）。正式展出建議用下面的方式開 Chrome，就不需要先點：
