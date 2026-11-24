@@ -65,7 +65,7 @@ function tokenIndexAt(scenario: ScenarioFixture, charIndex: number): number {
  * Only a blade that lands on a real tokenizer seam splits the sentence. A blade through the middle
  * of a character, or on the seam inside one token (想｜念), bounces off and the visitor is told why.
  */
-export function resolveSlash(scenario: ScenarioFixture, hit: SlashHit, done: number[]): SlashOutcome {
+export function resolveSlash(scenario: ScenarioFixture, hit: SlashHit, done: number[], angle?: number): SlashOutcome {
   const chars = sentenceChars(scenario);
   const cuts = cutOffsets(scenario);
   const next = snapCut(hit.kind === "seam" ? hit.boundary : hit.kind === "char" ? hit.index + 0.5 : 0, cuts, done);
@@ -77,6 +77,10 @@ export function resolveSlash(scenario: ScenarioFixture, hit: SlashHit, done: num
   }
   if (cuts.includes(hit.boundary)) {
     if (done.includes(hit.boundary)) return { result: "bounce", tokenIndex: null, message: `${pair(chars, hit.boundary)}已經切開了。${tip}` };
+    const want = cutDirection(cuts.indexOf(hit.boundary));
+    if (angle !== undefined && !matchesDirection(angle, want)) {
+      return { result: "bounce", tokenIndex: null, message: `方向不對！${pair(chars, hit.boundary)}這一刀要照箭頭 ${DIRECTIONS[want].arrow} 揮。` };
+    }
     return { result: "cut", cut: hit.boundary, message: `切中了！${pair(chars, hit.boundary)}正是 tokenizer 的切點。` };
   }
   const tokenIndex = tokenIndexAt(scenario, hit.boundary);
@@ -84,7 +88,36 @@ export function resolveSlash(scenario: ScenarioFixture, hit: SlashHit, done: num
   return { result: "bounce", tokenIndex, message: `彈開了！模型不是照意思切，而是照它學過的片段切：「${token}」是同一塊 token。${tip}` };
 }
 
-/** The keyboard / gyro blade can't aim, so a swing always lands on the next real seam, left to right. */
+/**
+ * Each real seam carries a swing direction, like the arrows on fruit in a slicing game. The text lies
+ * flat, so every direction crosses it: straight down/up or on a slant. Angles are screen degrees
+ * (x right, y down): 90 is straight down.
+ */
+export const DIRECTIONS = {
+  down: { arrow: "↓", angle: 90 },
+  "down-right": { arrow: "↘", angle: 45 },
+  up: { arrow: "↑", angle: -90 },
+  "down-left": { arrow: "↙", angle: 135 },
+  "up-right": { arrow: "↗", angle: -45 },
+  "up-left": { arrow: "↖", angle: -135 },
+} as const;
+export type SwingDirection = keyof typeof DIRECTIONS;
+const DIRECTION_ORDER = Object.keys(DIRECTIONS) as SwingDirection[];
+/** How far (degrees) a swing may stray from its arrow and still count. */
+export const DIRECTION_TOLERANCE = 40;
+
+/** The arrow on the n-th real seam (left to right). */
+export function cutDirection(cutIndex: number): SwingDirection {
+  return DIRECTION_ORDER[((cutIndex % DIRECTION_ORDER.length) + DIRECTION_ORDER.length) % DIRECTION_ORDER.length];
+}
+
+/** Does a stroke at `angle` degrees follow the arrow? */
+export function matchesDirection(angle: number, direction: SwingDirection): boolean {
+  const diff = Math.abs((((angle - DIRECTIONS[direction].angle) % 360) + 540) % 360 - 180);
+  return diff <= DIRECTION_TOLERANCE;
+}
+
+/** The keyboard / gyro blade can't aim, so a swing always lands on the next real seam, left to right, in the right direction. */
 export function autoSlash(scenario: ScenarioFixture, done: number[]): SlashOutcome | null {
   const cut = cutOffsets(scenario).find((offset) => !done.includes(offset));
   return cut === undefined ? null : resolveSlash(scenario, { kind: "seam", boundary: cut }, done);

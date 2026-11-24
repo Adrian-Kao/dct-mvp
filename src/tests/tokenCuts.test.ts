@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import rawScenario from "../data/scenario.json";
 import { validateScenario } from "../data/validateScenario";
-import { autoSlash, cutOffsets, freedTokenIndexes, resolveSlash, sentenceChars, snapCut } from "../data/tokenCuts";
+import { autoSlash, cutDirection, cutOffsets, matchesDirection, freedTokenIndexes, resolveSlash, sentenceChars, snapCut } from "../data/tokenCuts";
 
 const scenario = validateScenario(rawScenario);
 
@@ -35,6 +35,19 @@ describe("station 1 slicing", () => {
     expect(throughChar).toMatchObject({ result: "bounce", tokenIndex: 1 });
     expect(throughChar.message).toContain("「人」字中間");
     expect(resolveSlash(scenario, { kind: "seam", boundary: 7 }, [7]).result).toBe("bounce");
+  });
+
+  it("asks for the swing direction shown on each seam", () => {
+    expect([0, 1, 2, 3, 4, 5].map(cutDirection)).toEqual(["down", "down-right", "up", "down-left", "up-right", "up-left"]);
+    expect(matchesDirection(80, "down")).toBe(true);
+    expect(matchesDirection(-90, "down")).toBe(false);
+    expect(matchesDirection(-170, "up-left")).toBe(true);
+    expect(matchesDirection(170, "up-left")).toBe(false);
+    // 念｜一 is the 4th cut (↙): a stroke straight up bounces, one down-left splits.
+    const wrong = resolveSlash(scenario, { kind: "seam", boundary: 7 }, [], -90);
+    expect(wrong).toMatchObject({ result: "bounce" });
+    expect(wrong.message).toContain("↙");
+    expect(resolveSlash(scenario, { kind: "seam", boundary: 7 }, [], 130)).toMatchObject({ result: "cut", cut: 7 });
   });
 
   it("lets the unaimed keyboard blade take the next seam", () => {

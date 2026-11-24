@@ -102,3 +102,25 @@ export function playClank(): void {
     // decoration only
   }
 }
+
+/** 低鼓聲: a soft low thump that keeps time while the sentence falls; `heavy` when it hits the floor. */
+export function playThud(heavy = false): void {
+  const context = audio();
+  if (!context) return;
+  try {
+    const now = context.currentTime;
+    const tone = context.createOscillator();
+    tone.type = "sine";
+    tone.frequency.setValueAtTime(heavy ? 120 : 92, now);
+    tone.frequency.exponentialRampToValueAtTime(heavy ? 38 : 48, now + (heavy ? 0.4 : 0.18));
+    const gain = context.createGain();
+    gain.gain.setValueAtTime(0.0001, now);
+    gain.gain.exponentialRampToValueAtTime(heavy ? 0.6 : 0.22, now + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.0001, now + (heavy ? 0.45 : 0.22));
+    tone.connect(gain).connect(context.destination);
+    tone.start(now);
+    tone.stop(now + 0.5);
+  } catch {
+    // decoration only
+  }
+}

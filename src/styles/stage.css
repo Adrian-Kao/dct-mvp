@@ -378,6 +378,26 @@
   100% { transform: translate(-3vw, 2vh) rotate(-1.5deg); }
 }
 .is-complete .slice-sentence { opacity: 0; visibility: hidden; }
+/* Falling throw: the sentence drops from above the arena to the floor; if it lands uncut it shatters and comes again. */
+.slice-throw.is-falling { top: 0; animation: sentence-fall var(--fall-ms, 7s) cubic-bezier(.45,.05,.75,.6) both; }
+.slice-throw.is-falling .slice-sentence { animation: sentence-sway 2.4s ease-in-out infinite alternate; }
+@keyframes sentence-fall {
+  0% { opacity: 0; top: -24%; transform: rotate(-4deg); }
+  6% { opacity: 1; }
+  100% { opacity: 1; top: 58%; transform: rotate(3deg); }
+}
+@keyframes sentence-sway { from { transform: translateX(-4vw) rotate(-2deg); } to { transform: translateX(4vw) rotate(2.5deg); } }
+.slice-throw.is-dropped { top: 58%; opacity: 0; transform: scale(1.1); filter: blur(4px); transition: opacity .25s ease, filter .25s ease; animation: none; }
+.slice-char { position: relative; display: inline-block; }
+/* The swing arrow on each real seam: a glowing line through the gap, pointing the way to slash. */
+.seam-cue { position: absolute; left: 0; top: 50%; width: 0; height: 0; pointer-events: none; font-style: normal; }
+.seam-cue::before { content: ""; position: absolute; left: -.85em; top: -2px; width: 1.7em; height: 4px; border-radius: 2px; background: linear-gradient(90deg, transparent, rgba(var(--choice-rgb),.9) 45%, #fff 100%); box-shadow: 0 0 10px rgba(var(--choice-rgb),.8); transform: rotate(var(--cue-angle)); opacity: .55; }
+.seam-cue em { position: absolute; left: 0; top: -1.55em; transform: translate(-50%, -50%); color: rgb(var(--choice-rgb)); font-size: .5em; font-style: normal; font-weight: 800; text-shadow: 0 0 10px rgba(var(--choice-rgb),.9); }
+.seam-cue em::after { content: attr(data-arrow); } /* not text, so the sentence still reads as the question */
+.seam-cue.is-next::before { opacity: 1; animation: cue-pulse .8s ease-in-out infinite alternate; }
+.seam-cue.is-next em { color: #fff; font-size: .62em; animation: cue-pulse .8s ease-in-out infinite alternate; }
+@keyframes cue-pulse { from { filter: brightness(.8); } to { filter: brightness(1.5) drop-shadow(0 0 8px rgb(var(--choice-rgb))); } }
+
 .slice-chunk { display: inline-flex; padding: 4px 2px; border-radius: 8px; transform: rotate(var(--tilt)) translateY(calc(var(--tilt) * 1.4)); transition: transform .35s cubic-bezier(.2,.9,.3,1.4), margin .35s ease, opacity .3s ease; text-shadow: 0 0 24px rgba(var(--signal-rgb),.3); }
 .slice-chunk + .slice-chunk { margin-left: .6em; }
 /* Every cut piece bobs and spins on its own. */
