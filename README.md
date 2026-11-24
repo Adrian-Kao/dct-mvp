@@ -64,7 +64,7 @@ npm run preview
 
   ```bash
   pip install edge-tts
-  python scripts/make-voices.py --samples                     # 先聽三種聲音（voice-samples/）
+  python scripts/make-voices.py --samples                     # 先聽兩種聲音（voice-samples/）
   python scripts/make-voices.py --voice zh-TW-HsiaoChenNeural # 生成全部 28 句到 public/voice/
   ```
 

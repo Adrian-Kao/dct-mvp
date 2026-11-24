@@ -4,7 +4,7 @@
 
 ```bash
 pip install edge-tts
-python scripts/make-voices.py --samples                     # 三種聲音的試聽，存在 voice-samples/
+python scripts/make-voices.py --samples                     # 兩種聲音的試聽，存在 voice-samples/
 python scripts/make-voices.py --voice zh-TW-HsiaoChenNeural # 選好後生成全部台詞到這裡
 ```
 
