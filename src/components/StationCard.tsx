@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useExperience } from "../app/ExperienceProvider";
-import { STATION_DOTS, stationCardContent } from "../data/stationCards";
+import { getVoiceSettings, justUnlocked, speak, stopVoice } from "../audio/voice";
+import { introVoice, STATION_DOTS, stationCardContent } from "../data/stationCards";
 
 const CHAR_MS = 38;
 const MIN_SKIP_MS = 500;
@@ -23,10 +24,16 @@ export function StationCard() {
   // Long enough to read the voice guide captions after they finish typing.
   const holdMs = reduced ? 2600 : 1400 + text.length * CHAR_MS + Math.max(1800, text.length * 40);
 
+  // With the voice on, an intro card stays until the voice guide has been said (語音結束、畫面亮起，互動才開始).
+  const voiced = card?.kind === "intro" && getVoiceSettings().enabled;
+
   const leave = useCallback(() => {
     if (leaving || performance.now() - shownAt.current < MIN_SKIP_MS) return;
+    // The browser held the voice back until the first touch: that touch starts the voice instead of skipping.
+    if (justUnlocked()) return;
+    if (voiced) stopVoice();
     setLeavingKey(cardKey);
-  }, [cardKey, leaving]);
+  }, [cardKey, leaving, voiced]);
 
   // A new card starts fresh.
   useEffect(() => {
@@ -35,10 +42,22 @@ export function StationCard() {
   }, [cardKey]);
 
   useEffect(() => {
-    if (!cardKey || leaving) return;
+    if (!cardKey || leaving || voiced) return;
     const timer = window.setTimeout(() => setLeavingKey(cardKey), holdMs);
     return () => window.clearTimeout(timer);
-  }, [cardKey, holdMs, leaving]);
+  }, [cardKey, holdMs, leaving, voiced]);
+
+  // Say the station's voice guide; the card leaves a moment after the last word.
+  const introScene = voiced ? card?.scene : undefined;
+  useEffect(() => {
+    if (!cardKey || !introScene) return;
+    let alive = true;
+    let timer = 0;
+    void speak(introVoice(introScene, scenario)).then(() => {
+      if (alive) timer = window.setTimeout(() => setLeavingKey(cardKey), 900);
+    });
+    return () => { alive = false; window.clearTimeout(timer); };
+  }, [cardKey, introScene, scenario]);
 
   useEffect(() => {
     if (!leaving) return;
@@ -70,7 +89,7 @@ export function StationCard() {
   return (
     <div
       key={cardKey}
-      className={`station-card is-${card.kind}${leaving ? " is-leaving" : ""}${reduced ? " is-reduced" : ""}`}
+      className={`station-card is-${card.kind}${leaving ? " is-leaving" : ""}${reduced ? " is-reduced" : ""}${voiced ? " is-voiced" : ""}`}
       role="dialog"
       aria-modal="true"
       aria-label={`${content.kicker}：${content.title}`}
@@ -93,7 +112,7 @@ export function StationCard() {
           ))}
         </ol>
       </div>
-      <p className="card-skip">按任意鍵或點一下繼續<span className="card-timer" aria-hidden="true" /></p>
+      <p className="card-skip">{voiced ? "語音結束後自動開始；按任意鍵或點一下可跳過" : "按任意鍵或點一下繼續"}<span className="card-timer" aria-hidden="true" /></p>
     </div>
   );
 }

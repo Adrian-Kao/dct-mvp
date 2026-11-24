@@ -6,6 +6,8 @@ import { buildDefaultAvatar, normalizeLandmarks, pickMainFace, type Avatar } fro
 import { createFaceScanner, type FaceScanner } from "../input/faceScanner";
 import { playInhaleSound } from "../input/inhaleSound";
 import { AvatarCanvas } from "../visual/AvatarCanvas";
+import { useVoiceLine } from "../audio/useVoiceLine";
+import { SYSTEM_LINES } from "../data/stationCards";
 
 type EntrancePhase = "standby" | "loading" | "scanning" | "complete" | "token" | "absorbing";
 
@@ -122,6 +124,7 @@ export function InputScene() {
     later(() => dispatch({ type: "REQUEST_TRANSITION", target: "tokenization" }), reduced ? 300 : 1300);
   };
 
+  useVoiceLine(phase === "absorbing", [SYSTEM_LINES.inputAbsorb]);
   const scanning = phase === "scanning" || phase === "loading";
   const done = phase === "complete" || phase === "token" || phase === "absorbing";
   const screenText = phase === "standby"

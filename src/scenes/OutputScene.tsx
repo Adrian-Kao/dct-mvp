@@ -4,7 +4,8 @@ import { selectAnswer } from "../app/selectors";
 import { MissionCard } from "../components/MissionCard";
 import { SceneHeading } from "../components/SceneHeading";
 import { pushQuestion, QUESTION_LIMIT, QUICK_QUESTIONS, questionProblem } from "../data/questionChain";
-import { RETURN_LINES } from "../data/stationCards";
+import { speak } from "../audio/voice";
+import { RETURN_LINES, RETURN_VOICE, SYSTEM_LINES } from "../data/stationCards";
 import { playCrack } from "../input/sliceSounds";
 import { AvatarCanvas } from "../visual/AvatarCanvas";
 
@@ -27,12 +28,18 @@ export function OutputScene() {
   const [touched, setTouched] = useState(false);
   const savedRef = useRef(false);
 
-  // Dialog → the avatar fades → a marble arrives. Each step can also be skipped with the button.
+  // Dialog → the avatar fades → a marble arrives. Each step waits for its system line / voice,
+  // and can also be skipped with the button.
   useEffect(() => {
     if (!ready || stage === "ask") return;
+    let alive = true;
     const wait = stage === "dialog" ? (reduced ? 600 : 6500) : (reduced ? 600 : 5500);
-    const timer = window.setTimeout(() => setStage(stage === "dialog" ? "return" : "ask"), wait);
-    return () => window.clearTimeout(timer);
+    const voice = stage === "dialog" ? [SYSTEM_LINES.outputAnswer] : [SYSTEM_LINES.outputTurn, ...RETURN_VOICE];
+    const minimum = new Promise((resolve) => window.setTimeout(resolve, wait));
+    void Promise.all([speak(voice), minimum]).then(() => {
+      if (alive) setStage(stage === "dialog" ? "return" : "ask");
+    });
+    return () => { alive = false; };
   }, [ready, reduced, stage]);
 
   useEffect(() => {

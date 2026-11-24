@@ -437,3 +437,9 @@
 .progress-avatar.is-leaving { animation: avatar-fade 2s 1.8s ease forwards; }
 @keyframes avatar-fade { to { opacity: 0; filter: blur(3px); } }
 .reduced-motion .band-flash { animation: none; }
+
+/* Voice guide */
+.station-card.is-voiced .card-timer { display: none; }
+.range-row { display: grid !important; grid-template-columns: 40px 1fr; align-items: center; gap: 9px !important; margin: 10px 0 0 !important; font-size: 12px; }
+.range-row input { accent-color: var(--signal); }
+.voice-controls > button { margin-top: 10px; }

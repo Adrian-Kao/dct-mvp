@@ -2,6 +2,7 @@ import type { ExperienceState, StationCardState } from "../app/experienceReducer
 import type { SceneId } from "../app/sceneOrder";
 import { tokenText } from "./attention";
 import type { ScenarioFixture } from "./scenarioTypes";
+import type { VoiceSegment } from "../audio/voice";
 
 export interface StationCardContent {
   /** Small line above the title, e.g. "站 2 / 4". */
@@ -79,6 +80,42 @@ export const RETURN_LINES = [
   "輪廓散去了。你回來了。",
   "這是一顆新的 token。寫下一個你真正想知道的問題，然後放手。它會去到另一端，被一個不認識你的人，認真地回答。",
 ];
+
+const QUESTION_FIELD = "〔問題〕";
+
+/** The intro voice of a station, line by line. A line with the live question is split around it. */
+export function introVoice(scene: SceneId, scenario: ScenarioFixture): VoiceSegment[] {
+  return VOICE_GUIDE[scene].lines.flatMap((line, index) => {
+    const id = `${scene}-intro-${index + 1}`;
+    if (!line.includes(QUESTION_FIELD)) return [{ id, text: line }];
+    const [before, after] = line.split(QUESTION_FIELD);
+    return [
+      ...(before ? [{ id: `${id}a`, text: before }] : []),
+      { text: scenario.question },
+      ...(after ? [{ id: `${id}b`, text: after }] : []),
+    ];
+  });
+}
+
+/** The system's lines inside the stations (逐站腳本「系統：」), with their recorded clip names. */
+export const SYSTEM_LINES = {
+  inputAbsorb: { id: "input-system", text: "收到一個輸入。模型，開始處理。" },
+  tokenizationDone: (count: number) => ({ id: count === 7 ? "tokenization-system" : undefined, text: `${count} 個 token。對模型來說，這句話現在是 ${count} 個數字。` }),
+  vectorFirstBeam: { id: "vector-system-1", text: "它們靠得很近。原因：未知。" },
+  vectorMerged: { id: "vector-system-2", text: "人看的是意思。模型看的是引力。" },
+  generationDone: { id: "generation-system", text: "生成完成。" },
+  outputAnswer: { id: "output-system-1", text: "這個答案由模型生成。但這個問題對提問的人代表什麼，模型不知道。" },
+  outputTurn: { id: "output-system-2", text: "現在，換你問了。" },
+} satisfies Record<string, VoiceSegment | ((count: number) => VoiceSegment)>;
+
+export const RETURN_VOICE: VoiceSegment[] = RETURN_LINES.map((text, index) => ({ id: `output-return-${index + 1}`, text }));
+
+/** Every recorded clip the exhibition can play, for the recording session (README / ?voice-list). */
+export function voiceClipList(scenario: ScenarioFixture): Array<{ id: string; text: string }> {
+  const intros = (Object.keys(VOICE_GUIDE) as SceneId[]).flatMap((scene) => introVoice(scene, scenario));
+  const system = [SYSTEM_LINES.inputAbsorb, SYSTEM_LINES.tokenizationDone(7), SYSTEM_LINES.vectorFirstBeam, SYSTEM_LINES.vectorMerged, SYSTEM_LINES.generationDone, SYSTEM_LINES.outputAnswer, SYSTEM_LINES.outputTurn];
+  return [...intros, ...system, ...RETURN_VOICE].filter((segment): segment is { id: string; text: string } => Boolean(segment.id));
+}
 
 /** The system's closing line of each station (逐站腳本 「系統：」), shown when the station ends. */
 function outroLines(scene: SceneId, state: ExperienceState, scenario: ScenarioFixture): { title: string; lines: string[] } {

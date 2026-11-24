@@ -5,6 +5,8 @@ import { SceneHeading } from "../components/SceneHeading";
 import { autoSlash, cutOffsets, freedTokenIndexes, resolveSlash, sentenceChars, type SlashHit, type SlashOutcome } from "../data/tokenCuts";
 import { playClank, playCrack, playSwish } from "../input/sliceSounds";
 import { AvatarCanvas } from "../visual/AvatarCanvas";
+import { useVoiceLine } from "../audio/useVoiceLine";
+import { SYSTEM_LINES } from "../data/stationCards";
 
 interface TrailPoint { x: number; y: number; t: number }
 interface Stroke { last: { x: number; y: number }; length: number; hits: number; lastHit: number }
@@ -157,6 +159,7 @@ export function TokenizationScene() {
     return start >= chunk.start && start < chunk.end;
   };
 
+  useVoiceLine(complete, [SYSTEM_LINES.tokenizationDone(scenario.inputTokens.length)]);
   const hint = complete
     ? `系統：${scenario.inputTokens.length} 個 token。對模型來說，這句話現在是 ${scenario.inputTokens.length} 個數字。`
     : message ?? "按住滑鼠，像揮刀一樣劃過飛起來的句子（或按 Space 揮一刀）。";

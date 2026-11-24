@@ -6,6 +6,8 @@ import { attentionHeads, linksFrom, tokenText } from "../data/attention";
 import type { ScenarioFixture, Vec3 } from "../data/scenarioTypes";
 import { project } from "../data/vectorSpace";
 import { playClank, playCrack } from "../input/sliceSounds";
+import { useVoiceLine } from "../audio/useVoiceLine";
+import { SYSTEM_LINES } from "../data/stationCards";
 
 const SPIN_PER_TICK = 0.004;
 const TICK_MS = 50;
@@ -127,6 +129,8 @@ export function StarGravityScene() {
   const focusPoint = focusId ? screen(focusId) : null;
   const mergedText = mergedIds.map((id) => tokenText(scenario, id));
   const headName = heads[head]?.name ?? "";
+  useVoiceLine(grabHistory.length > 0, [SYSTEM_LINES.vectorFirstBeam]);
+  useVoiceLine(mergeDone, [SYSTEM_LINES.vectorMerged]);
   const systemLine = mergeDone ? "人看的是意思。模型看的是引力。" : grabHistory.length > 0 && !collapsed ? "它們靠得很近。原因：未知。" : null;
   const hint = mergeDone
     ? `「${mergedText.join("」「")}」撞成了一顆帶著上下文的新星。`

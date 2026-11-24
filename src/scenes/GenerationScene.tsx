@@ -6,6 +6,8 @@ import { SceneHeading } from "../components/SceneHeading";
 import type { GuardMeta } from "../app/experienceReducer";
 import type { ScenarioFixture } from "../data/scenarioTypes";
 import { motionDurations } from "../visual/visualConfig";
+import { useVoiceLine } from "../audio/useVoiceLine";
+import { SYSTEM_LINES } from "../data/stationCards";
 
 interface BubbleProps {
   index: number;
@@ -74,6 +76,7 @@ export function GenerationScene() {
     return () => window.clearTimeout(timer);
   }, [complete, dispatch, ready, state.settings.reducedMotion]);
 
+  useVoiceLine(complete && ready, [SYSTEM_LINES.generationDone]);
   const inFlight = [];
   for (let index = appendedCount; index < releasedCount; index += 1) {
     inFlight.push(<Bubble key={`${sceneInstanceId}-${index}`} index={index} text={scenario.answer.tokens[index]} riseSeconds={riseSeconds} meta={meta} scenario={scenario} />);

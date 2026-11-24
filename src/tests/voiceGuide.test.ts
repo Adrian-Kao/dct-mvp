@@ -28,3 +28,27 @@ describe("voice guide (5 stations)", () => {
     expect(card.lines.join("")).toContain("模型剛剛回答了：「為什麼人會想念一個人？」");
   });
 });
+
+describe("voice clips", () => {
+  it("splits the station 4 line around the live question, which is always read by text-to-speech", async () => {
+    const { introVoice } = await import("../data/stationCards");
+    const segments = introVoice("output", scenario);
+    expect(segments.map((segment) => segment.id)).toEqual(["output-intro-1", "output-intro-2a", undefined, "output-intro-2b", "output-intro-3"]);
+    expect(segments[2].text).toBe("為什麼人會想念一個人？");
+  });
+
+  it("lists every recorded clip once, with a unique name", async () => {
+    const { voiceClipList } = await import("../data/stationCards");
+    const clips = voiceClipList(scenario);
+    expect(new Set(clips.map((clip) => clip.id)).size).toBe(clips.length);
+    expect(clips.map((clip) => clip.id)).toContain("vector-intro-3");
+    expect(clips.map((clip) => clip.id)).toContain("output-system-2");
+  });
+
+  it("prefers a Taiwan Chinese voice", async () => {
+    const { pickChineseVoice } = await import("../audio/voice");
+    const voice = (name: string, lang: string) => ({ name, lang, localService: true }) as SpeechSynthesisVoice;
+    expect(pickChineseVoice([voice("en", "en-US"), voice("cn", "zh-CN"), voice("tw", "zh-TW")])?.name).toBe("tw");
+    expect(pickChineseVoice([voice("en", "en-US")])).toBeNull();
+  });
+});
