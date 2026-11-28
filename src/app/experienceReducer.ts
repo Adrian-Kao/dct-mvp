@@ -1,6 +1,5 @@
 import { buildDefaultAvatar, type Avatar } from "../data/avatar";
-import { attentionHeads } from "../data/attention";
-import { greedyChain, mergedStars, roundStart, chainScore, SNAKE_ROUNDS } from "../data/starSnake";
+import { focusSetup, magnetStars, modelEnergy, visitsNeeded, readEnergy, scoreFocus, type Energy, type FocusScore } from "../data/starGravity";
 import { questionProblem } from "../data/questionChain";
 import type { ScenarioFixture } from "../data/scenarioTypes";
 import type { TransitionMode, TransitionVisualPhase } from "../motion/transitionTypes";
@@ -21,24 +20,27 @@ export interface ExperienceState {
   /** Station 0: the visitor's virtual image. Node coordinates only, cleared on every reset. */
   avatar: Avatar | null;
   /**
-   * Station 2 (Vectorize × Attention) · 星團貪吃蛇: three rounds. In each round the snake (live in the
-   * scene) eats stars along strong attention pulls and coils into a new star; the knob changes the head
-   * between rounds; 塌縮 after the third merges the three new stars.
+   * Station 2 (Vectorize × Attention) · 星團引力. Part 1 · 磁星: hold a token as a magnet and watch similar
+   * words get pulled in; the knob switches the token; 拉遠 zooms out to the galaxies. Part 2 · 注意力:
+   * pour a fixed 100% of energy into the question's stars to decide what the target star means; 注入
+   * sends their light into it (no star merges), the model's weights are laid over, every star turns out to
+   * do the same at once, and the last token gives the next token's probabilities for station 3.
+   * Live motion and the energy being poured stay in the scene; this holds what the later stations need.
    */
   gravity: {
-    /** 0-based round being played (or just finished). */
-    round: number;
-    /** play: snake round on · await-knob: turn the knob for the next round · await-collapse: press 塌縮 · collapsed: merged. */
-    phase: "play" | "await-knob" | "await-collapse" | "collapsed";
-    /** Which attention head (law of the universe) the knob points at. */
-    head: number;
-    headTurns: number;
-    /** Each finished round's snake, start star first. */
-    chains: string[][];
-    /** Each finished round's points. */
-    scores: number[];
-    /** Every star in the final new star. Empty until 塌縮. */
-    mergedIds: string[];
+    /** magnet: 磁星 · galaxy: zoomed out · focus: pouring energy · injected: compared with the model · everyone: every star at once · predicted: next-token candidates drawn. */
+    phase: "magnet" | "galaxy" | "focus" | "injected" | "everyone" | "predicted";
+    /** Which magnet star the knob points at. */
+    magnet: number;
+    /** Tokens held as a magnet long enough to see their neighbours, first visit first. */
+    visited: string[];
+    /** The visitor's split of the energy at 注入 (0..1 of the total per star). Null until then. */
+    energy: Energy | null;
+    score: FocusScore | null;
+    /** What the target star meant at 注入, e.g. 被想念的人. */
+    reading: string;
+    /** The next token drawn from the candidates (the answer's first token). Empty until then. */
+    picked: string;
     source: InputSource;
   };
   /** Station 3: each pump releases one bubble; each popped bubble appends one answer token. */
@@ -80,9 +82,13 @@ export type GuardMeta = { runId: number; sceneInstanceId: number };
 
 export type ExperienceAction =
   | { type: "AVATAR_SET"; avatar: Avatar }
-  | { type: "GRAVITY_ROUND_DONE"; chain: string[]; score: number }
-  | { type: "GRAVITY_TURN_HEAD"; scenario: ScenarioFixture; delta: 1 | -1 }
-  | { type: "GRAVITY_COLLAPSE" }
+  | { type: "GRAVITY_MAGNET_VISITED"; tokenId: string }
+  | { type: "GRAVITY_MAGNET_TURN"; scenario: ScenarioFixture; delta: 1 | -1 }
+  | { type: "GRAVITY_ZOOM_OUT"; scenario: ScenarioFixture }
+  | { type: "GRAVITY_FOCUS_START" }
+  | { type: "GRAVITY_INJECT"; scenario: ScenarioFixture; energy: Energy }
+  | { type: "GRAVITY_ALL_QUERY" }
+  | { type: "GRAVITY_PREDICT"; scenario: ScenarioFixture }
   | { type: "OUTPUT_SET_QUESTION"; text: string; via: "typed" | "card" }
   | { type: "OUTPUT_MARBLE_IN" }
   | { type: "GENERATION_PUMP"; scenario: ScenarioFixture; meta: GuardMeta }
@@ -115,21 +121,21 @@ function introCard(scene: SceneId): StationCardState | null {
 }
 
 function emptyGravity(source: InputSource = "user"): ExperienceState["gravity"] {
-  return { round: 0, phase: "play", head: 0, headTurns: 0, chains: [], scores: [], mergedIds: [], source };
+  return { phase: "magnet", magnet: 0, visited: [], energy: null, score: null, reading: "", picked: "", source };
 }
 
-/** Presenter jumps past station 2: three greedy rounds, one per head, already collapsed. */
+/** Presenter jumps past station 2: every magnet visited, the model's own split, the next token drawn. */
 function completeGravity(scenario: ScenarioFixture, source: InputSource): ExperienceState["gravity"] {
-  const rounds = Array.from({ length: SNAKE_ROUNDS }, (_, round) => greedyChain(scenario, roundStart(scenario, round), round));
-  const count = attentionHeads(scenario).length;
+  const setup = focusSetup(scenario);
+  const energy = modelEnergy(setup);
   return {
-    round: SNAKE_ROUNDS - 1,
-    phase: "collapsed",
-    head: (SNAKE_ROUNDS - 1) % count,
-    headTurns: SNAKE_ROUNDS - 1,
-    chains: rounds,
-    scores: rounds.map((chain, round) => chainScore(scenario, chain, round % count)),
-    mergedIds: mergedStars(rounds),
+    phase: "predicted",
+    magnet: 0,
+    visited: magnetStars(scenario).map((star) => star.tokenId),
+    energy,
+    score: scoreFocus(setup, energy),
+    reading: readEnergy(setup, energy),
+    picked: scenario.answer.tokens[0],
     source,
   };
 }
@@ -184,6 +190,10 @@ function startTransition(state: ExperienceState, target: SceneId): ExperienceSta
   };
 }
 
+function gravityReady(state: ExperienceState, phase: ExperienceState["gravity"]["phase"]): boolean {
+  return state.scene === "vector" && state.scenePhase === "ready" && state.gravity.phase === phase;
+}
+
 function validMeta(state: ExperienceState, meta: GuardMeta): boolean {
   return state.runId === meta.runId && state.sceneInstanceId === meta.sceneInstanceId;
 }
@@ -193,19 +203,34 @@ export function experienceReducer(state: ExperienceState, action: ExperienceActi
     case "AVATAR_SET":
       if (state.scene !== "input" || state.scenePhase !== "ready") return state;
       return { ...state, avatar: action.avatar };
-    case "GRAVITY_ROUND_DONE": { // The hand opened (or time ran out): this round's snake coiled into a new star.
-      if (state.scene !== "vector" || state.scenePhase !== "ready" || state.gravity.phase !== "play" || !action.chain.length) return state;
-      const chains = [...state.gravity.chains, action.chain];
-      return { ...state, gravity: { ...state.gravity, chains, scores: [...state.gravity.scores, action.score], phase: chains.length < SNAKE_ROUNDS ? "await-knob" : "await-collapse", source: "user" } };
+    case "GRAVITY_MAGNET_VISITED": { // A magnet was held long enough to pull its neighbours in.
+      if (!gravityReady(state, "magnet") || state.gravity.visited.includes(action.tokenId)) return state;
+      return { ...state, gravity: { ...state.gravity, visited: [...state.gravity.visited, action.tokenId], source: "user" } };
     }
-    case "GRAVITY_TURN_HEAD": { // The attention-head knob, only between rounds: a new law, and the next round starts.
-      if (state.scene !== "vector" || state.scenePhase !== "ready" || state.gravity.phase !== "await-knob") return state;
-      const count = attentionHeads(action.scenario).length;
-      return { ...state, gravity: { ...state.gravity, head: (state.gravity.head + action.delta + count) % count, headTurns: state.gravity.headTurns + 1, round: state.gravity.round + 1, phase: "play" } };
+    case "GRAVITY_MAGNET_TURN": { // The knob: the next token becomes the magnet.
+      if (!gravityReady(state, "magnet")) return state;
+      const count = magnetStars(action.scenario).length;
+      return { ...state, gravity: { ...state.gravity, magnet: (state.gravity.magnet + action.delta + count) % count } };
     }
-    case "GRAVITY_COLLAPSE": // 塌縮, only after the last round: every round's new star merges into one.
-      if (state.scene !== "vector" || state.scenePhase !== "ready" || state.gravity.phase !== "await-collapse") return state;
-      return { ...state, gravity: { ...state.gravity, phase: "collapsed", mergedIds: mergedStars(state.gravity.chains) } };
+    case "GRAVITY_ZOOM_OUT": { // 拉遠: only after a few magnets (or all of them, for short questions).
+      if (!gravityReady(state, "magnet") || state.gravity.visited.length < visitsNeeded(action.scenario)) return state;
+      return { ...state, gravity: { ...state.gravity, phase: "galaxy" } };
+    }
+    case "GRAVITY_FOCUS_START":
+      if (!gravityReady(state, "galaxy")) return state;
+      return { ...state, gravity: { ...state.gravity, phase: "focus" } };
+    case "GRAVITY_INJECT": { // 注入: the split is final; light flows into the target and the model's weights follow.
+      if (!gravityReady(state, "focus")) return state;
+      const setup = focusSetup(action.scenario);
+      const energy = Object.fromEntries(setup.others.map((id) => [id, Math.max(0, action.energy[id] ?? 0)]));
+      return { ...state, gravity: { ...state.gravity, phase: "injected", energy, score: scoreFocus(setup, energy), reading: readEnergy(setup, energy) } };
+    }
+    case "GRAVITY_ALL_QUERY": // Every star was doing the same at the same time, with several heads in parallel.
+      if (!gravityReady(state, "injected")) return state;
+      return { ...state, gravity: { ...state.gravity, phase: "everyone" } };
+    case "GRAVITY_PREDICT": // From the last token: the next token's candidates, and one drawn.
+      if (!gravityReady(state, "everyone")) return state;
+      return { ...state, gravity: { ...state.gravity, phase: "predicted", picked: action.scenario.answer.tokens[0] } };
     case "OUTPUT_SET_QUESTION":
       if (state.scene !== "output" || state.scenePhase !== "ready" || state.output.sent) return state;
       return { ...state, output: settleOutput({ ...state.output, question: action.text, via: action.via }) };

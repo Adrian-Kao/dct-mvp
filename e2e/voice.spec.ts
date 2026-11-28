@@ -25,12 +25,11 @@ test("the voice guide reads each station's intro, and the card waits for it befo
   await expect(card).toHaveAttribute("data-station-card", "intro", { timeout: 6_000 });
   await expect(card).toHaveClass(/is-voiced/u);
   // No recorded clips in the repo: every sentence falls back to text-to-speech, in order.
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __said: string[] }).__said.length), { timeout: 15_000 }).toBeGreaterThan(6);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __said: string[] }).__said.length), { timeout: 15_000 }).toBeGreaterThan(3);
   await expect(card).toHaveCount(0, { timeout: 15_000 });
   const said = await page.evaluate(() => (window as unknown as { __said: string[] }).__said);
-  expect(said[0]).toBe("每一天，有無數個問題被送出。");
-  expect(said).toContain("準備好了，就打開它。");
-  expect(said.join("")).not.toContain("你");
+  expect(said[0]).toBe("你現在是一個 AI。");
+  expect(said).toContain("站到光前面，開始吧。");
 
   // The presenter tools can switch the voice off.
   await page.keyboard.press("d");

@@ -31,7 +31,7 @@ export function PresenterPanel() {
       <QualityControls />
       <VoiceControls />
       <a className="ghost-button admin-link" href="?admin" target="_blank" rel="noopener">開啟後台（換題目、改每一站）</a>
-      <p className="panel-note">快捷鍵 D 開／關。直接跳到後段時，前面幾站會自動補上演示預設結果（站 2 預設抓「想念」並塌縮）。</p>
+      <p className="panel-note">快捷鍵 D 開／關。直接跳到後段時，前面幾站會自動補上演示預設結果（站 2 預設用 AI 的分法、抽中答案第一個字）。</p>
     </aside>
   );
 }

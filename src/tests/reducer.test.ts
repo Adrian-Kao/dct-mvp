@@ -37,24 +37,31 @@ describe("station 2 star-cluster gravity", () => {
     expect(links.reduce((sum, link) => sum + link.weight, 0)).toBeCloseTo(1);
   });
 
-  it("plays three snake rounds, turns the knob only between rounds, and collapses only after the last", () => {
+  it("walks 磁星 → 拉遠 → 注意力 → 注入 → every star → next token, each step only in its turn", () => {
     let state = sceneState("vector");
-    expect(state.gravity).toMatchObject({ round: 0, phase: "play", head: 0, chains: [], mergedIds: [] });
-    expect(experienceReducer(state, { type: "GRAVITY_COLLAPSE" })).toBe(state);
-    expect(experienceReducer(state, { type: "GRAVITY_TURN_HEAD", scenario, delta: 1 })).toBe(state); // knob is dead mid-round
-    state = experienceReducer(state, { type: "GRAVITY_ROUND_DONE", chain: ["t04", "t06", "t05"], score: 60 });
-    expect(state.gravity).toMatchObject({ phase: "await-knob", chains: [["t04", "t06", "t05"]], scores: [60] });
-    expect(experienceReducer(state, { type: "GRAVITY_ROUND_DONE", chain: ["t01"], score: 0 })).toBe(state); // one action per round
-    state = experienceReducer(state, { type: "GRAVITY_TURN_HEAD", scenario, delta: -1 });
-    expect(state.gravity).toMatchObject({ head: 2, round: 1, phase: "play", headTurns: 1 }); // the knob wraps around
-    state = experienceReducer(state, { type: "GRAVITY_ROUND_DONE", chain: ["t01", "t04"], score: 30 });
-    state = experienceReducer(state, { type: "GRAVITY_TURN_HEAD", scenario, delta: 1 });
-    expect(experienceReducer(state, { type: "GRAVITY_COLLAPSE" })).toBe(state);
-    state = experienceReducer(state, { type: "GRAVITY_ROUND_DONE", chain: ["t06", "t04", "t02"], score: 70 });
-    expect(state.gravity.phase).toBe("await-collapse");
-    expect(experienceReducer(state, { type: "GRAVITY_TURN_HEAD", scenario, delta: 1 })).toBe(state);
-    state = experienceReducer(state, { type: "GRAVITY_COLLAPSE" });
-    expect(state.gravity).toMatchObject({ phase: "collapsed", mergedIds: ["t04", "t06", "t05", "t01", "t02"], scores: [60, 30, 70] });
+    expect(state.gravity).toMatchObject({ phase: "magnet", magnet: 0, visited: [], energy: null, picked: "" });
+    expect(experienceReducer(state, { type: "GRAVITY_ZOOM_OUT", scenario })).toBe(state); // no magnet tried yet
+    state = experienceReducer(state, { type: "GRAVITY_MAGNET_VISITED", tokenId: "t04" });
+    expect(experienceReducer(state, { type: "GRAVITY_MAGNET_VISITED", tokenId: "t04" })).toBe(state); // once per token
+    state = experienceReducer(state, { type: "GRAVITY_MAGNET_TURN", scenario, delta: -1 });
+    expect(state.gravity.magnet).toBe(4); // the knob wraps around
+    state = experienceReducer(state, { type: "GRAVITY_MAGNET_VISITED", tokenId: "t03" });
+    expect(experienceReducer(state, { type: "GRAVITY_ZOOM_OUT", scenario })).toBe(state); // two of three
+    state = experienceReducer(state, { type: "GRAVITY_MAGNET_VISITED", tokenId: "t02" });
+    expect(experienceReducer(state, { type: "GRAVITY_FOCUS_START" })).toBe(state);
+    state = experienceReducer(state, { type: "GRAVITY_ZOOM_OUT", scenario });
+    expect(state.gravity.phase).toBe("galaxy");
+    expect(experienceReducer(state, { type: "GRAVITY_MAGNET_TURN", scenario, delta: 1 })).toBe(state); // knob is dead after 拉遠
+    state = experienceReducer(state, { type: "GRAVITY_FOCUS_START" });
+    expect(state.gravity.phase).toBe("focus");
+    expect(experienceReducer(state, { type: "GRAVITY_PREDICT", scenario })).toBe(state);
+    state = experienceReducer(state, { type: "GRAVITY_INJECT", scenario, energy: { t04: 0.5, t05: 0.4, t99: 0.1 } });
+    expect(state.gravity).toMatchObject({ phase: "injected", reading: "心裡那一個、被想念的人" });
+    expect(state.gravity.energy).not.toHaveProperty("t99");
+    expect(state.gravity.score!.match).toBeGreaterThan(0.5);
+    state = experienceReducer(state, { type: "GRAVITY_ALL_QUERY" });
+    state = experienceReducer(state, { type: "GRAVITY_PREDICT", scenario });
+    expect(state.gravity).toMatchObject({ phase: "predicted", picked: scenario.answer.tokens[0] });
   });
 });
 
@@ -175,9 +182,8 @@ describe("presenter and restart", () => {
   it("injects a complete safe path for downstream presenter jumps", () => {
     const state = experienceReducer(createInitialState(scenario.id), { type: "LOAD_PRESENTER_FIXTURE", scene: "output", scenario });
     expect(state.generation.complete).toBe(true);
-    expect(state.gravity).toMatchObject({ phase: "collapsed" });
-    expect(state.gravity.chains).toHaveLength(3);
-    expect(state.gravity.mergedIds[0]).toBe(scenario.attention.keywordTokenIds[0]);
+    expect(state.gravity).toMatchObject({ phase: "predicted", reading: "心裡那一個、被想念的人", picked: "想念" });
+    expect(state.gravity.visited).toHaveLength(5);
     expect(selectAnswer(state, scenario)?.answerId).toBe(scenario.answer.id);
   });
 

@@ -50,6 +50,58 @@ export interface AttentionFixture {
   notes?: Record<string, string>;
 }
 
+/** One word floating around a magnet star, and how similar its (illustrative) embedding is. */
+export interface MagnetNeighbor {
+  text: string;
+  /** Cosine-style similarity, -1..1. Above about 0.45 the word is pulled in; below 0.2 it is pushed away. */
+  similarity: number;
+  /** A surprising or biased neighbour: the sentence shown when it is pulled in. */
+  note?: string;
+}
+
+export interface MagnetStar {
+  tokenId: string;
+  /** Name of this token's galaxy in the zoomed-out view, e.g. 思念星系. */
+  galaxy: string;
+  neighbors: MagnetNeighbor[];
+}
+
+/** Station 2, part 1 · 磁星 (Vectorize). Optional: derived from vectorSpace when missing. */
+export interface MagnetFixture {
+  /** The tokens the visitor holds as a magnet, in knob order. */
+  stars: MagnetStar[];
+  /** Words that float around but belong to no star (they get pushed away). */
+  unrelated?: string[];
+}
+
+export interface FocusReading {
+  /** The star (or pair of stars) that, holding most of the energy, gives this reading. */
+  tokenIds: string[];
+  /** The target as it reads then, e.g. 被想念的人. */
+  text: string;
+}
+
+/** Station 2, part 2 · Attention. Optional: derived from attention.weights when missing. */
+export interface FocusFixture {
+  /** The star with the question mark, whose meaning the energy decides. */
+  targetTokenId: string;
+  readings: FocusReading[];
+  /** Shown while most energy is still unspent, e.g. ？？的人. */
+  unknown: string;
+  /** Shown when energy is spread too thin to say, e.g. 說不清是誰的人. */
+  blurred: string;
+  /** What the model's own weights read as. */
+  modelReading: string;
+  /** A star the model pays more attention to than people expect (attention sink), shown in the comparison. */
+  surprise?: { tokenId: string; text: string };
+}
+
+/** Station 2's hand-off: from the last token's vector, the next token is a probability over candidates. */
+export interface HandoffFixture {
+  /** Illustrative candidates for the first answer token, biggest first. answer.tokens[0] is the one drawn. */
+  candidates: Array<{ text: string; probability: number }>;
+}
+
 export interface AnswerFixture {
   id: string;
   /** Illustrative answer tokens, released one per pump. Joined they form the full answer. */
@@ -66,6 +118,9 @@ export interface ScenarioFixture {
   vectorSpace: VectorSpaceFixture;
   /** Station 2 gravity beams: illustrative attention weights, one table per head. */
   attention: AttentionFixture;
+  magnet?: MagnetFixture;
+  focus?: FocusFixture;
+  handoff?: HandoffFixture;
   answer: AnswerFixture;
 }
 

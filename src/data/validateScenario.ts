@@ -75,6 +75,43 @@ export function validateScenario(value: unknown): ScenarioFixture {
     }
   }
 
+  if (data.magnet !== undefined) {
+    const magnet = data.magnet as Record<string, unknown>;
+    assert(typeof magnet === "object" && magnet !== null && Array.isArray(magnet.stars) && magnet.stars.length >= 1, "magnet.stars needs at least one star");
+    magnet.stars.forEach((star, s) => {
+      const item = star as Record<string, unknown>;
+      assert(tokenIds.has(item.tokenId as string), `magnet.stars[${s}].tokenId is unknown`);
+      assert(typeof item.galaxy === "string" && item.galaxy.length > 0, `magnet.stars[${s}].galaxy is required`);
+      assert(Array.isArray(item.neighbors) && item.neighbors.length >= 1, `magnet.stars[${s}].neighbors are required`);
+      item.neighbors.forEach((neighbor, n) => {
+        const entry = neighbor as Record<string, unknown>;
+        assert(typeof entry.text === "string" && entry.text.length > 0, `magnet.stars[${s}].neighbors[${n}].text is required`);
+        assert(typeof entry.similarity === "number" && entry.similarity >= -1 && entry.similarity <= 1, `magnet.stars[${s}].neighbors[${n}].similarity must be -1..1`);
+      });
+    });
+    if (magnet.unrelated !== undefined) assert(Array.isArray(magnet.unrelated) && magnet.unrelated.every((text) => typeof text === "string"), "magnet.unrelated must be a list of words");
+  }
+  if (data.focus !== undefined) {
+    const focus = data.focus as Record<string, unknown>;
+    assert(typeof focus === "object" && focus !== null && tokenIds.has(focus.targetTokenId as string), "focus.targetTokenId is unknown");
+    for (const key of ["unknown", "blurred", "modelReading"] as const) assert(typeof focus[key] === "string" && (focus[key] as string).length > 0, `focus.${key} is required`);
+    assert(Array.isArray(focus.readings), "focus.readings are required");
+    focus.readings.forEach((reading, r) => {
+      const item = reading as Record<string, unknown>;
+      assert(Array.isArray(item.tokenIds) && item.tokenIds.length >= 1 && item.tokenIds.length <= 2 && item.tokenIds.every((id) => tokenIds.has(id as string) && id !== focus.targetTokenId), `focus.readings[${r}].tokenIds needs 1 or 2 other stars`);
+      assert(typeof item.text === "string" && item.text.length > 0, `focus.readings[${r}].text is required`);
+    });
+  }
+
+  if (data.handoff !== undefined) {
+    const handoff = data.handoff as Record<string, unknown>;
+    assert(typeof handoff === "object" && handoff !== null && Array.isArray(handoff.candidates) && handoff.candidates.length >= 2, "handoff.candidates needs at least 2 candidates");
+    handoff.candidates.forEach((candidate, c) => {
+      const item = candidate as Record<string, unknown>;
+      assert(typeof item.text === "string" && item.text.length > 0 && typeof item.probability === "number" && item.probability > 0 && item.probability < 1, `handoff.candidates[${c}] needs text and a probability`);
+    });
+  }
+
   assert(typeof data.answer === "object" && data.answer !== null, "answer is required");
   const answer = data.answer as Record<string, unknown>;
   assert(typeof answer.id === "string" && answer.id.length > 0, "answer.id is required");

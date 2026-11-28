@@ -1,9 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { grabAndCollapse, handOnQuestion } from "./helpers";
+import { playStarGravity, handOnQuestion } from "./helpers";
 
 test("presenter jump to the star cluster still requires grabbing, collapsing, pumping and handing a question on", async ({ page }) => {
   const errors: string[] = [];
-  page.on("console", (message) => { if (message.type() === "error") errors.push(message.text()); });
+  page.on("console", (message) => { if (message.type() === "error" && !message.location().url.endsWith("/favicon.ico")) errors.push(message.text()); });
   await page.goto("/?renderer=2d");
   await page.waitForFunction(() => document.activeElement?.tagName === "H1");
   await page.keyboard.press("d");
@@ -12,11 +12,11 @@ test("presenter jump to the star cluster still requires grabbing, collapsing, pu
   await page.getByRole("button", { name: "跳至所選場景" }).click();
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
 
-  // 塌縮 stays off until all three snake rounds are played.
-  await expect(page.getByRole("button", { name: "塌縮", exact: true })).toBeDisabled();
-  await expect(page.getByRole("button", { name: "塌縮之後才能前進" })).toBeDisabled();
-  await grabAndCollapse(page);
-  await page.getByRole("button", { name: "新星射向站 3" }).click();
+  // 拉遠 stays off until three tokens have been held as a magnet.
+  await expect(page.getByRole("button", { name: "拉遠", exact: true })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "抽出下一個字之後才能前進" })).toBeDisabled();
+  await playStarGravity(page);
+  await page.getByRole("button", { name: "帶著「想念」去站 3" }).click();
 
   await expect(page.locator(".generation-shell")).toBeVisible({ timeout: 6_000 });
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
