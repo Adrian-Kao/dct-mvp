@@ -65,7 +65,11 @@ function tokenIndexAt(scenario: ScenarioFixture, charIndex: number): number {
  * Only a blade that lands on a real tokenizer seam splits the sentence. A blade through the middle
  * of a character, or on the seam inside one token (想｜念), bounces off and the visitor is told why.
  */
-export function resolveSlash(scenario: ScenarioFixture, hit: SlashHit, done: number[], angle?: number): SlashOutcome {
+/**
+ * `direction` is the swing asked for during this fall: one direction for the whole throw, the next one
+ * only once the sentence has landed and is thrown again.
+ */
+export function resolveSlash(scenario: ScenarioFixture, hit: SlashHit, done: number[], angle?: number, direction: SwingDirection = cutDirection(0)): SlashOutcome {
   const chars = sentenceChars(scenario);
   const cuts = cutOffsets(scenario);
   const next = snapCut(hit.kind === "seam" ? hit.boundary : hit.kind === "char" ? hit.index + 0.5 : 0, cuts, done);
@@ -77,9 +81,9 @@ export function resolveSlash(scenario: ScenarioFixture, hit: SlashHit, done: num
   }
   if (cuts.includes(hit.boundary)) {
     if (done.includes(hit.boundary)) return { result: "bounce", tokenIndex: null, message: `${pair(chars, hit.boundary)}已經切開了。${tip}` };
-    const want = cutDirection(done.length);
+    const want = direction;
     if (angle !== undefined && !matchesDirection(angle, want)) {
-      return { result: "bounce", tokenIndex: null, message: `方向不對！看畫面中間的箭頭，這一刀要${DIRECTIONS[want].label} ${DIRECTIONS[want].arrow} 揮。` };
+      return { result: "bounce", tokenIndex: null, message: `方向不對！看畫面中間的箭頭，這一輪要${DIRECTIONS[want].label} ${DIRECTIONS[want].arrow} 揮。` };
     }
     return { result: "cut", cut: hit.boundary, message: `切中了！${pair(chars, hit.boundary)}正是 tokenizer 的切點。` };
   }
@@ -106,9 +110,9 @@ const DIRECTION_ORDER = Object.keys(DIRECTIONS) as SwingDirection[];
 /** How far (degrees) a swing may stray from its arrow and still count. */
 export const DIRECTION_TOLERANCE = 40;
 
-/** The direction asked for the n-th successful cut (n = cuts made so far). */
-export function cutDirection(cutIndex: number): SwingDirection {
-  return DIRECTION_ORDER[((cutIndex % DIRECTION_ORDER.length) + DIRECTION_ORDER.length) % DIRECTION_ORDER.length];
+/** The direction asked for during the n-th throw (it stays the same until the sentence lands). */
+export function cutDirection(throwIndex: number): SwingDirection {
+  return DIRECTION_ORDER[((throwIndex % DIRECTION_ORDER.length) + DIRECTION_ORDER.length) % DIRECTION_ORDER.length];
 }
 
 /** Does a stroke at `angle` degrees follow the arrow? */

@@ -54,6 +54,8 @@ export interface AnswerFixture {
   id: string;
   /** Illustrative answer tokens, released one per pump. Joined they form the full answer. */
   tokens: string[];
+  /** Optional, illustrative: the chance of each token when it was picked (0–1). Derived when missing. */
+  probabilities?: number[];
 }
 
 export interface ScenarioFixture {

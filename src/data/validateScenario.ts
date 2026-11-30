@@ -80,5 +80,9 @@ export function validateScenario(value: unknown): ScenarioFixture {
   assert(typeof answer.id === "string" && answer.id.length > 0, "answer.id is required");
   assert(Array.isArray(answer.tokens) && answer.tokens.length > 0, "answer.tokens are required");
   answer.tokens.forEach((token, index) => assert(typeof token === "string" && token.length > 0, `answer.tokens[${index}] must be a non-empty string`));
+  if (answer.probabilities !== undefined) {
+    assert(Array.isArray(answer.probabilities) && answer.probabilities.length === answer.tokens.length, "answer.probabilities must have one value per answer token");
+    answer.probabilities.forEach((value, index) => assert(typeof value === "number" && value > 0 && value <= 1, `answer.probabilities[${index}] must be between 0 and 1`));
+  }
   return data as unknown as ScenarioFixture;
 }

@@ -121,7 +121,7 @@
 .pump-tank.is-flowing .pump-water { animation: water-flow 1.2s linear infinite; }
 @keyframes water-flow { to { background-position: 0 -40px; } }
 .pump-tank.is-still { border-color: rgba(var(--choice-rgb),.3); }
-.pump-bubble { position: absolute; bottom: 8px; display: grid; place-items: center; min-width: 54px; height: 54px; padding: 0 12px; transform: translateX(-50%); border: 1px solid rgba(var(--signal-rgb),.7); border-radius: 999px; background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.3), rgba(var(--signal-rgb),.12) 60%); color: var(--text); font: 400 16px/1 Georgia, "Times New Roman", serif; white-space: nowrap; animation: bubble-rise 1.35s cubic-bezier(.45,.05,.55,.95) forwards; }
+.pump-bubble { position: absolute; bottom: 8px; display: grid; place-content: center; justify-items: center; gap: 3px; min-width: 64px; height: 64px; padding: 0 12px; transform: translateX(-50%); border: 1px solid rgba(var(--signal-rgb),.7); border-radius: 999px; background: radial-gradient(circle at 35% 30%, rgba(255,255,255,.3), rgba(var(--signal-rgb),.12) 60%); color: var(--text); font: 400 16px/1 Georgia, "Times New Roman", serif; white-space: nowrap; animation: bubble-rise 1.35s cubic-bezier(.45,.05,.55,.95) forwards; }
 @keyframes bubble-rise {
   0% { bottom: 8px; opacity: 0; scale: .5; }
   12% { opacity: 1; scale: 1; }
@@ -539,3 +539,7 @@
 .range-row { display: grid !important; grid-template-columns: 40px 1fr; align-items: center; gap: 9px !important; margin: 10px 0 0 !important; font-size: 12px; }
 .range-row input { accent-color: var(--signal); }
 .voice-controls > button { margin-top: 10px; }
+
+/* The chance the word was picked, inside its bubble. */
+.pump-bubble b { font-weight: 400; }
+.pump-bubble small { color: rgb(var(--signal-rgb)); font: 600 11px/1 system-ui, sans-serif; letter-spacing: .04em; font-variant-numeric: tabular-nums; }

@@ -32,7 +32,7 @@ test("a mouse slash only splits on a real tokenizer seam", async ({ page }) => {
   // One arrow in the middle of the arena says which way to swing; the sentence itself carries no marks.
   const guide = page.locator(".slice-guide");
   await expect(guide).toHaveAttribute("data-dir", "down");
-  await expect(guide).toContainText("下一刀：往下揮");
+  await expect(guide).toContainText("這一輪：都往下揮");
   // Dashed lines mark every real seam: that's where to cut.
   await expect(page.locator(".seam-guide")).toHaveCount(6);
 
@@ -56,12 +56,12 @@ test("a mouse slash only splits on a real tokenizer seam", async ({ page }) => {
   await expect(page.getByRole("status")).toContainText("方向不對");
   await expect(shell).toHaveAttribute("data-slice-cuts", "0");
 
-  // Same seam, swung down with the arrow: a real cut, and the arrow moves on to the next direction.
+  // Same seam, swung down with the arrow: a real cut. The direction stays ↓ for the whole fall.
   await swipeAt(seam);
   await expect(page.getByRole("status")).toContainText("切中了");
-  await expect(guide).toHaveAttribute("data-dir", "down-right");
+  await expect(guide).toHaveAttribute("data-dir", "down");
   await expect(page.locator(".seam-guide")).toHaveCount(5);
-  await expect(page.locator(".seam-guide").first()).toHaveAttribute("data-dir", "down-right");
+  await expect(page.locator(".seam-guide").first()).toHaveAttribute("data-dir", "down");
   await expect(shell).toHaveAttribute("data-slice-cuts", "1");
 });
 
@@ -96,5 +96,7 @@ test("the sentence lands from a different side each throw, can be cut on the way
   await expect(page.getByRole("status")).toContainText("從另一個方向再降落");
   await expect(page.locator(".slice-throw")).toHaveClass(/is-live/);
   await expect(page.locator(".slice-throw")).not.toHaveAttribute("data-throw-from", firstSide!);
+  // Only now, with a new fall, does the direction change.
+  await expect(page.locator(".slice-guide")).toHaveAttribute("data-dir", "down-right");
   await expect(shell).toHaveAttribute("data-slice-cuts", "1");
 });

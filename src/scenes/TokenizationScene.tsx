@@ -251,7 +251,7 @@ export function TokenizationScene() {
     // The swing direction comes from the last few points, not one jittery step.
     const origin = stroke.recent[0];
     const angle = (Math.atan2(to.y - origin.y, to.x - origin.x) * 180) / Math.PI;
-    slashRef.current(resolveSlash(scenario, hitAt(crossX), doneRef.current, angle), { ...toArena(crossX, midY), angle });
+    slashRef.current(resolveSlash(scenario, hitAt(crossX), doneRef.current, angle, cutDirection(throwKey)), { ...toArena(crossX, midY), angle });
   };
 
   const bladeEnd = () => {
@@ -295,7 +295,8 @@ export function TokenizationScene() {
   });
 
   const path = THROW_PATHS[throwKey % THROW_PATHS.length];
-  const want = cutDirection(done.length);
+  /** One swing direction per fall: it only changes once the sentence lands and is thrown again. */
+  const want = cutDirection(throwKey);
 
   const tokenStart = (index: number) => (index === 0 ? 0 : cuts[index - 1]);
   const bounceHits = (chunk: { start: number; end: number }) => {
@@ -307,7 +308,7 @@ export function TokenizationScene() {
   useVoiceLine(complete, [SYSTEM_LINES.tokenizationDone(scenario.inputTokens.length)]);
   const hint = complete
     ? `系統：${scenario.inputTokens.length} 個 token。對模型來說，這句話現在是 ${scenario.inputTokens.length} 個數字。`
-    : message ?? `句子降落中！追著字，沿著虛線、照中間箭頭${DIRECTIONS[want].label}揮刀（或按 Space 揮一刀）。`;
+    : message ?? `句子降落中！這一輪每一刀都${DIRECTIONS[want].label}揮，沿著虛線切（或按 Space 揮一刀）。落地後才換方向。`;
 
   return (
     <div className={`scene-shell tokenization-shell${complete ? " is-complete" : ""}`} data-slice-cuts={done.length} data-slice-complete={complete} data-slice-misses={misses}>
@@ -337,9 +338,9 @@ export function TokenizationScene() {
       >
         {!complete && (
           <div className="slice-guide" data-dir={want} aria-hidden="true" style={{ ["--guide-angle" as string]: `${DIRECTIONS[want].angle}deg` }}>
-            <span key={`streak-${done.length}`} className="guide-streak" />
-            <b key={`arrow-${done.length}`} className="guide-arrow">{DIRECTIONS[want].arrow}</b>
-            <small>下一刀：{DIRECTIONS[want].label}揮</small>
+            <span key={`streak-${throwKey}`} className="guide-streak" />
+            <b key={`arrow-${throwKey}`} className="guide-arrow">{DIRECTIONS[want].arrow}</b>
+            <small>這一輪：都{DIRECTIONS[want].label}揮</small>
             {live && <i key={`timer-${throwKey}`} className="guide-timer" style={{ ["--live-ms" as string]: `${LIVE_MS}ms` }} />}
           </div>
         )}

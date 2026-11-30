@@ -8,6 +8,7 @@ import type { ScenarioFixture } from "../data/scenarioTypes";
 import { motionDurations } from "../visual/visualConfig";
 import { useVoiceLine } from "../audio/useVoiceLine";
 import { SYSTEM_LINES } from "../data/stationCards";
+import { answerProbability, percent } from "../data/answerProbability";
 
 interface BubbleProps {
   index: number;
@@ -29,8 +30,9 @@ function Bubble({ index, text, riseSeconds, meta, scenario }: BubbleProps) {
     return () => window.clearTimeout(timer);
   }, [dispatch, index, meta, riseSeconds, scenario]);
   return (
-    <span className="pump-bubble" data-bubble-index={index} style={{ left: `${laneFor(index)}%`, animationDuration: `${riseSeconds}s` }}>
-      {text.trim() || "·"}
+    <span className="pump-bubble" data-bubble-index={index} style={{ left: `${laneFor(index)}%`, animationDuration: `${riseSeconds}s` }} aria-label={`${text.trim()}，機率 ${percent(answerProbability(scenario, index))}`}>
+      <b>{text.trim() || "·"}</b>
+      <small>{percent(answerProbability(scenario, index))}</small>
     </span>
   );
 }
@@ -89,13 +91,13 @@ export function GenerationScene() {
       <SceneHeading eyebrow="站 3 · GENERATION 生成" title="答案不是一次寫好的。" description="每一個字，都要再跑一次剛剛的所有步驟。" />
       <MissionCard
         station="站 3 · 生成"
-        task="持續按壓水泵。每壓一下，水槽底部冒出一個水泡，水泡裡包著答案的下一個字。"
+        task="持續按壓水泵。每壓一下，水槽底部冒出一個水泡，水泡裡包著答案的下一個字，和它被選中的機率。"
         steps={[
           { text: "按壓水泵", keys: ["Space", "↓"], done: state.generation.pumpCount > 0 },
-          { text: "水泡浮到水面破掉，字就接到答案後面", done: appendedCount > 0 },
+          { text: "水泡浮到水面破掉，字就接到答案後面；水泡裡的百分比是這個字被選中的機率", done: appendedCount > 0 },
           { text: "一直壓，直到答案完成；停下來，生成也會停住", done: complete },
         ]}
-        learned="答案是一個字一個字「冒」出來的，每個字背後都是一整套計算（切字、向量、注意力），而計算需要能源。"
+        learned="答案是一個字一個字「冒」出來的。每個字都是從許多候選字裡，依機率選出來的，不是事先寫好的；每個字背後都是一整套計算（切字、向量、注意力），而計算需要能源。"
         showLearned={complete}
       />
 

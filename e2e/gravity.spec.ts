@@ -34,7 +34,7 @@ test("star snake: grab the lit star, eat strong pulls, bounce off weak ones, thr
   await expect(page.locator(".gravity-console .interaction-hint")).toContainText("引力太弱");
   await expect(shell).toHaveAttribute("data-gravity-chain", "t04");
   await page.mouse.move(strongBox.x + strongBox.width / 2, strongBox.y + strongBox.height / 2 - 6);
-  await expect(shell).toHaveAttribute("data-gravity-chain", /^t04,t06/u);
+  await expect(shell).toHaveAttribute("data-gravity-chain", /^t04,t0[26]/u); // both 人 are strong pulls from 想念, and sit side by side
   await expect(page.locator(".system-line")).toHaveText(/它們靠得很近。原因：未知。/u);
   await page.mouse.up();
   await expect(shell).toHaveAttribute("data-gravity-phase", "await-knob", { timeout: 4_000 });
@@ -62,7 +62,7 @@ test("star snake: grab the lit star, eat strong pulls, bounce off weak ones, thr
   await expect(page.locator(".gravity-prompt")).toHaveText("按下塌縮");
   await page.getByRole("button", { name: "塌縮", exact: true }).click();
   await expect(shell).toHaveAttribute("data-gravity-done", "true", { timeout: 6_000 });
-  await expect(shell).toHaveAttribute("data-gravity-merged", /^t04,t06/u);
+  await expect(shell).toHaveAttribute("data-gravity-merged", /^t04,t0[26]/u);
   await expect(page.locator(".new-star")).toContainText("能量");
   await expect(page.locator(".system-line")).toHaveText(/人看的是意思。模型看的是引力。/u);
   await expect(page.locator(".gravity-shell")).not.toContainText("理解");

@@ -43,14 +43,16 @@ describe("station 1 slicing", () => {
     expect(matchesDirection(-90, "down")).toBe(false);
     expect(matchesDirection(-170, "up-left")).toBe(true);
     expect(matchesDirection(170, "up-left")).toBe(false);
-    // The first cut asks for ↓: a stroke straight up bounces, one straight down splits, on any real seam.
+    // The first throw asks for ↓ on every seam: up bounces, down splits.
     const wrong = resolveSlash(scenario, { kind: "seam", boundary: 7 }, [], -90);
     expect(wrong).toMatchObject({ result: "bounce" });
     expect(wrong.message).toContain("往下 ↓");
     expect(resolveSlash(scenario, { kind: "seam", boundary: 7 }, [], 95)).toMatchObject({ result: "cut", cut: 7 });
-    // The second asks for ↘.
-    expect(resolveSlash(scenario, { kind: "seam", boundary: 3 }, [7], 90).result).toBe("bounce");
-    expect(resolveSlash(scenario, { kind: "seam", boundary: 3 }, [7], 40)).toMatchObject({ result: "cut", cut: 3 });
+    // Still ↓ after a cut, as long as the same throw is falling.
+    expect(resolveSlash(scenario, { kind: "seam", boundary: 3 }, [7], 90)).toMatchObject({ result: "cut", cut: 3 });
+    // The next throw asks for ↘.
+    expect(resolveSlash(scenario, { kind: "seam", boundary: 3 }, [7], 90, cutDirection(1)).result).toBe("bounce");
+    expect(resolveSlash(scenario, { kind: "seam", boundary: 3 }, [7], 40, cutDirection(1))).toMatchObject({ result: "cut", cut: 3 });
   });
 
   it("lets the unaimed keyboard blade take the next seam", () => {
