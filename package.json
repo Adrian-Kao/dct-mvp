@@ -16,7 +16,8 @@
     "lint": "eslint .",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:e2e": "playwright test"
+    "test:e2e": "playwright test",
+    "kinect:sim": "node scripts/kinect-sim.mjs"
   },
   "dependencies": {
     "@gsap/react": "2.1.2",

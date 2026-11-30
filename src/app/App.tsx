@@ -10,6 +10,11 @@ import { TokenizationScene } from "../scenes/TokenizationScene";
 import { StarGravityScene } from "../scenes/StarGravityScene";
 import { GenerationScene } from "../scenes/GenerationScene";
 import { OutputScene } from "../scenes/OutputScene";
+import { KinectLayer } from "../components/KinectLayer";
+import { kinectSettings } from "../input/kinect";
+
+// ?kinect turns on the Kinect v2 bridge (see KINECT.md). Read once: the page reloads to change it.
+const KINECT = kinectSettings();
 
 function shouldUse2D(): boolean {
   const params = new URLSearchParams(window.location.search);
@@ -41,6 +46,7 @@ export default function App() {
         {scenes[state.scene]}
       </StageFrame>
       <StationCard />
+      {KINECT && <KinectLayer settings={KINECT} />}
     </>
   );
 }
