@@ -1112,11 +1112,11 @@
         0.04
       ],
       "t06": [
-        0.05,
-        0.1,
-        0.05,
-        0.36,
-        0.26,
+        0.14,
+        0.08,
+        0.04,
+        0.32,
+        0.24,
         0.14,
         0.04
       ],
@@ -1180,11 +1180,11 @@
             0.04
           ],
           "t06": [
-            0.05,
-            0.1,
-            0.05,
-            0.36,
-            0.26,
+            0.14,
+            0.08,
+            0.04,
+            0.32,
+            0.24,
             0.14,
             0.04
           ],
@@ -1334,6 +1334,340 @@
             0.05
           ]
         }
+      }
+    ]
+  },
+  "magnet": {
+    "stars": [
+      {
+        "tokenId": "t04",
+        "galaxy": "思念星系",
+        "neighbors": [
+          {
+            "text": "思念",
+            "similarity": 0.91
+          },
+          {
+            "text": "懷念",
+            "similarity": 0.86
+          },
+          {
+            "text": "回憶",
+            "similarity": 0.79
+          },
+          {
+            "text": "記憶",
+            "similarity": 0.74
+          },
+          {
+            "text": "愛",
+            "similarity": 0.66
+          },
+          {
+            "text": "前任",
+            "similarity": 0.63,
+            "note": "意外的鄰居：網路上的文字很常把「想念」和「前任」寫在一起，所以模型把它們放得很近。"
+          },
+          {
+            "text": "分離",
+            "similarity": 0.61
+          },
+          {
+            "text": "距離",
+            "similarity": 0.57
+          },
+          {
+            "text": "眼淚",
+            "similarity": 0.52
+          },
+          {
+            "text": "過去",
+            "similarity": 0.47
+          },
+          {
+            "text": "擁抱",
+            "similarity": 0.46
+          }
+        ]
+      },
+      {
+        "tokenId": "t02",
+        "galaxy": "人群星系",
+        "neighbors": [
+          {
+            "text": "人類",
+            "similarity": 0.88
+          },
+          {
+            "text": "他人",
+            "similarity": 0.8
+          },
+          {
+            "text": "男人",
+            "similarity": 0.71,
+            "note": "偏見：在訓練文字裡，「人」更常和男性一起出現，所以「男人」被放得比「女人」更近。這不是事實，是資料留下的痕跡。"
+          },
+          {
+            "text": "自己",
+            "similarity": 0.7
+          },
+          {
+            "text": "朋友",
+            "similarity": 0.66
+          },
+          {
+            "text": "家人",
+            "similarity": 0.64
+          },
+          {
+            "text": "女人",
+            "similarity": 0.62
+          },
+          {
+            "text": "陌生人",
+            "similarity": 0.6
+          },
+          {
+            "text": "他",
+            "similarity": 0.56
+          }
+        ]
+      },
+      {
+        "tokenId": "t01",
+        "galaxy": "疑問星系",
+        "neighbors": [
+          {
+            "text": "原因",
+            "similarity": 0.84
+          },
+          {
+            "text": "理由",
+            "similarity": 0.81
+          },
+          {
+            "text": "怎麼",
+            "similarity": 0.78
+          },
+          {
+            "text": "因為",
+            "similarity": 0.77
+          },
+          {
+            "text": "疑問",
+            "similarity": 0.75
+          },
+          {
+            "text": "問題",
+            "similarity": 0.7
+          },
+          {
+            "text": "答案",
+            "similarity": 0.55
+          },
+          {
+            "text": "偏偏",
+            "similarity": 0.49,
+            "note": "意外的鄰居：「為什麼偏偏是我」這種句子太常見，常一起出現的字，就會靠在一起。"
+          }
+        ]
+      },
+      {
+        "tokenId": "t05",
+        "galaxy": "數量星系",
+        "neighbors": [
+          {
+            "text": "某個",
+            "similarity": 0.86
+          },
+          {
+            "text": "一位",
+            "similarity": 0.84
+          },
+          {
+            "text": "兩個",
+            "similarity": 0.78
+          },
+          {
+            "text": "唯一",
+            "similarity": 0.62
+          },
+          {
+            "text": "單獨",
+            "similarity": 0.55
+          },
+          {
+            "text": "單身",
+            "similarity": 0.51,
+            "note": "意外的鄰居：「一個人」很常出現在講單身、孤單的句子裡，連帶把「一個」也拉向「單身」。"
+          },
+          {
+            "text": "孤單",
+            "similarity": 0.47
+          }
+        ]
+      },
+      {
+        "tokenId": "t03",
+        "galaxy": "可能星系",
+        "neighbors": [
+          {
+            "text": "能夠",
+            "similarity": 0.79
+          },
+          {
+            "text": "可能",
+            "similarity": 0.77
+          },
+          {
+            "text": "應該",
+            "similarity": 0.72
+          },
+          {
+            "text": "將",
+            "similarity": 0.68
+          },
+          {
+            "text": "會議",
+            "similarity": 0.58,
+            "note": "一個字，兩個意思：「會」也是「開會」的會。向量只有一個位置，所以「會議」也被拉過來；要到注意力那一步，才分得出這裡是哪一個意思。"
+          },
+          {
+            "text": "明天",
+            "similarity": 0.46
+          }
+        ]
+      }
+    ],
+    "unrelated": [
+      "股票",
+      "價格",
+      "鍵盤",
+      "演算法",
+      "火山",
+      "籃球",
+      "護照",
+      "麵包",
+      "椅子",
+      "銀行",
+      "化學",
+      "地震",
+      "雨傘",
+      "杯子",
+      "足球",
+      "程式",
+      "選舉",
+      "薪水"
+    ]
+  },
+  "focus": {
+    "targetTokenId": "t06",
+    "unknown": "？？的人",
+    "blurred": "說不清是誰的人",
+    "modelReading": "心裡那一個、被想念的人",
+    "readings": [
+      {
+        "tokenIds": [
+          "t04"
+        ],
+        "text": "被想念的人"
+      },
+      {
+        "tokenIds": [
+          "t05"
+        ],
+        "text": "某一個特定的人"
+      },
+      {
+        "tokenIds": [
+          "t02"
+        ],
+        "text": "和大家一樣的普通人"
+      },
+      {
+        "tokenIds": [
+          "t01"
+        ],
+        "text": "被追問原因的人"
+      },
+      {
+        "tokenIds": [
+          "t03"
+        ],
+        "text": "也許會出現的人"
+      },
+      {
+        "tokenIds": [
+          "t07"
+        ],
+        "text": "還沒有答案的人"
+      },
+      {
+        "tokenIds": [
+          "t04",
+          "t05"
+        ],
+        "text": "心裡那一個、被想念的人"
+      },
+      {
+        "tokenIds": [
+          "t01",
+          "t04"
+        ],
+        "text": "說不出為什麼會想念的人"
+      },
+      {
+        "tokenIds": [
+          "t02",
+          "t05"
+        ],
+        "text": "人群裡的某一個人"
+      },
+      {
+        "tokenIds": [
+          "t02",
+          "t04"
+        ],
+        "text": "想念著別人的人"
+      },
+      {
+        "tokenIds": [
+          "t04",
+          "t07"
+        ],
+        "text": "想念、卻還沒有答案的人"
+      }
+    ],
+    "surprise": {
+      "tokenId": "t01",
+      "text": "意外：模型分了不少注意力給句首的「為什麼」。真實模型常把注意力放在句首或虛字上（叫 attention sink）。你覺得不重要的字，模型反而很在意。"
+    }
+  },
+  "handoff": {
+    "candidates": [
+      {
+        "text": "想念",
+        "probability": 0.41
+      },
+      {
+        "text": "因為",
+        "probability": 0.19
+      },
+      {
+        "text": "其實",
+        "probability": 0.12
+      },
+      {
+        "text": "人",
+        "probability": 0.09
+      },
+      {
+        "text": "這",
+        "probability": 0.07
+      },
+      {
+        "text": "每個",
+        "probability": 0.05
       }
     ]
   },

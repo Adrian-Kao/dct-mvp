@@ -1,21 +1,21 @@
 import { describe, expect, it } from "vitest";
 import rawScenario from "../data/scenario.json";
 import { createInitialState } from "../app/experienceReducer";
-import { RETURN_LINES, stationCardContent, VOICE_GUIDE } from "../data/stationCards";
+import { RETURN_LINES, stationCardContent, SYSTEM_LINES, VOICE_GUIDE } from "../data/stationCards";
 import { validateScenario } from "../data/validateScenario";
 
 const scenario = validateScenario(rawScenario);
 
 describe("voice guide (5 stations)", () => {
-  it("calls the visitor 模型 (never 你) until station 4's 「現在，換你問了。」", () => {
-    for (const scene of ["input", "tokenization", "vector", "generation", "output"] as const) {
-      VOICE_GUIDE[scene].lines.forEach((line) => expect(line).not.toContain("你"));
-    }
-    expect(RETURN_LINES[0]).toContain("你回來了");
+  it("uses the direct script: every station says what the AI does and what to do", () => {
+    expect(VOICE_GUIDE.input.lines[0]).toBe("你現在是一個 AI。");
+    expect(VOICE_GUIDE.vector.title).toContain("找鄰居");
+    expect(SYSTEM_LINES.vectorAttention.map((line) => line.text).join("")).toContain("你只有一份能量");
+    expect(RETURN_LINES[0]).toContain("交給下一個人");
   });
 
   it("never says 理解 at station 2", () => {
-    const state = { ...createInitialState(scenario.id), gravity: { round: 2, phase: "collapsed" as const, head: 2, headTurns: 2, chains: [["t04", "t06", "t02"]], scores: [70], mergedIds: ["t04", "t06", "t02"], source: "user" as const } };
+    const state = { ...createInitialState(scenario.id), gravity: { phase: "predicted" as const, magnet: 0, visited: ["t04", "t02", "t01"], energy: { t04: 0.6, t05: 0.4 }, score: null, reading: "心裡那一個、被想念的人", picked: "想念", source: "user" as const } };
     const outro = stationCardContent({ kind: "outro", scene: "vector", target: "generation" }, state, scenario)!;
     const intro = stationCardContent({ kind: "intro", scene: "vector" }, state, scenario)!;
     expect([outro.title, ...outro.lines, intro.title, ...intro.lines].join("")).not.toContain("理解");
@@ -25,7 +25,7 @@ describe("voice guide (5 stations)", () => {
   it("fills the station 4 question in, and numbers the stations 0 to 4", () => {
     const card = stationCardContent({ kind: "intro", scene: "output" }, createInitialState(scenario.id), scenario)!;
     expect(card.kicker).toBe("站 4 / 4 · 輸出");
-    expect(card.lines.join("")).toContain("模型剛剛回答了：「為什麼人會想念一個人？」");
+    expect(card.lines.join("")).toContain("你回答了：「為什麼人會想念一個人？」");
   });
 });
 
@@ -33,7 +33,7 @@ describe("voice clips", () => {
   it("splits the station 4 line around the live question, which is always read by text-to-speech", async () => {
     const { introVoice } = await import("../data/stationCards");
     const segments = introVoice("output", scenario);
-    expect(segments.map((segment) => segment.id)).toEqual(["output-intro-1", "output-intro-2a", undefined, "output-intro-2b", "output-intro-3"]);
+    expect(segments.map((segment) => segment.id)).toEqual(["output-intro-1", "output-intro-2a", undefined, "output-intro-2b"]);
     expect(segments[2].text).toBe("為什麼人會想念一個人？");
   });
 

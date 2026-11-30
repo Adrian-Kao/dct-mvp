@@ -5,7 +5,7 @@ test("black title cards open and close each station and hold the next station un
   const card = page.locator(".station-card");
   await expect(card).toHaveAttribute("data-station-card", "intro", { timeout: 6_000 });
   await expect(card).toContainText("站 0 / 4 · 入口");
-  await expect(card).toContainText("準備好了，就打開它。");
+  await expect(card).toContainText("站到光前面，開始吧。");
   await expect(card.locator(".card-progress li.is-current")).toHaveText("入口");
   // Presses in the first half second are ignored so a held key can't skip it by accident.
   await page.waitForTimeout(700);

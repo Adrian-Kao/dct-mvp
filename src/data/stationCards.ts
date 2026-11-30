@@ -1,6 +1,7 @@
 import type { ExperienceState, StationCardState } from "../app/experienceReducer";
 import type { SceneId } from "../app/sceneOrder";
 import { tokenText } from "./attention";
+import { focusSetup } from "./starGravity";
 import type { ScenarioFixture } from "./scenarioTypes";
 import type { VoiceSegment } from "../audio/voice";
 
@@ -24,61 +25,56 @@ const STATIONS: Record<SceneId, { number: number; name: string }> = {
 export const STATION_DOTS = ["入口", "切字", "星團引力", "生成", "輸出"];
 
 /**
- * The voice guide (語音引導 5 站版): played once when the visitor steps into a station,
- * shown here as captions. The visitor is called 模型 (or no one) until station 4's 「現在，換你問了。」
- * Station 4's second half (after the avatar fades) lives in OutputScene.
+ * The voice guide (直接版): played once when the visitor steps into a station, shown here as captions.
+ * Each station says what the AI does here and what the visitor does, then one short line to feel.
+ * Station 2 has two parts: part I (找鄰居) plays on entry, part II (分配注意力) when the attention part starts
+ * (SYSTEM_LINES.vectorAttention). Station 4's last line (after the avatar fades) lives in OutputScene.
  */
 export const VOICE_GUIDE: Record<SceneId, { title: string; lines: string[] }> = {
   input: {
     title: "成為 AI",
     lines: [
-      "每一天，有無數個問題被送出。問的人按下送出，然後等待。很少有人想過，另一端是什麼在等著它們。",
-      "站到光的前面，讓它讀一讀這個輪廓。輪廓會被拆成點與線。",
-      "接下來這一段路，站在另一端的，是一個模型。它會收到一個問題，來自一個不認識、也已經離開的人。那個人問的時候，心裡在想什麼，模型不會知道。模型只會擁有他的字。",
-      "準備好了，就打開它。",
+      "你現在是一個 AI。",
+      "等一下你會收到一個陌生人問的問題，你要一步一步把它回答出來。",
+      "你看不到他，只看得到他打的字。站到光前面，開始吧。",
     ],
   },
   tokenization: {
-    title: "把它劈開",
+    title: "切字",
     lines: [
-      "一句話在被說出口的時候，是完整的。",
-      "但在模型裡，完整的東西無法被處理。它必須先被打碎。",
-      "舉起手，把它劈開。有些地方一劈就裂，有些地方怎麼也劈不動。裂縫早就在那裡了，不是模型決定的，也不是這句話的意思決定的。",
-      "碎片落下的時候，它們就不再是字了。",
+      "AI 讀不懂整句話，它要先把句子切成小塊，叫做 token。",
+      "揮手把句子切開。常見的詞切不開，少見的詞會碎成很多塊。",
+      "怎麼切，是 AI 早就學好的，不是看意思。",
     ],
   },
   vector: {
-    title: "星團引力",
+    title: "星團引力 I · 找鄰居",
     lines: [
-      "每一個碎片，都會變成一顆星，落在自己的位置上。",
-      "在這片星空裡，沒有一顆星知道自己的意思。它們只知道，自己離誰比較近，又被誰拉得比較緊。",
-      "握拳抓住發光的星，它會跟著手走。碰到拉得最緊的星，就把它吃下；碰到引力太弱的，會被彈開。張開手，整條星蛇會捲起來，撞成一顆新星。三回合之間轉動旋鈕換一組法則，最後按下塌縮。",
-      "那麼，是誰決定了這些引力？不是模型，也不是說這句話的人。是無數句，早就說完了的話。",
+      "每一塊字都會變成星空裡的一個位置。意思越像的字，住得越近。",
+      "握住你的字，移動它，把跟它相像的字吸過來。越像，吸得越快。",
+      "AI 不懂意思，它只知道哪些字常常在一起。",
     ],
   },
   generation: {
-    title: "壓出答案",
+    title: "一個字一個字生成",
     lines: [
-      "現在，該回答了。",
-      "答案不會一次出現。它一個字、一個字地浮上來；每一個字，都要把剛剛走過的路，重新走一遍。",
-      "壓下去，持續地壓。停下來，它就停下來。",
-      "在另一端等待的人，不會看見這些。只有一行流暢的字，好像它本來就在那裡。",
+      "AI 每次只猜下一個字，猜完接上去，再猜下一個。",
+      "壓水泵。壓一下，出一個字；停下來，答案就停住。",
+      "對方只會看到一整段流暢的回答。",
     ],
   },
   output: {
     title: "一個問題，一個答案",
     lines: [
-      "這是最熟悉的畫面：一個問題，一個答案。",
-      "模型剛剛回答了：〔問題〕。答得很完整，也很流暢。",
-      "這個問題，對那個人意味著什麼？他讀到答案的時候，是釋懷了，還是更難過了？模型沒有答案。從頭到尾，模型只擁有他的字。",
+      "你剛剛做的，就是 AI 每次回答時做的事：切字、找鄰居、分配注意力、一個字一個字猜。",
+      "你回答了：〔問題〕。但你不知道他看了答案之後，是好一點還是更難過。",
     ],
   },
 };
 
-/** Station 4, after 「現在，換你問了。」: the first time the visitor is called 你. */
+/** Station 4, after 「現在，換你問了。」. */
 export const RETURN_LINES = [
-  "輪廓散去了。你回來了。",
-  "這是一顆新的 token。寫下一個你真正想知道的問題，然後放手。它會去到另一端，被一個不認識你的人，認真地回答。",
+  "寫下一個你想問的問題，它會交給下一個人來回答。",
 ];
 
 const QUESTION_FIELD = "〔問題〕";
@@ -103,17 +99,23 @@ export const SYSTEM_LINES = {
   tokenizationDone: (count: number) => ({ id: count === 7 ? "tokenization-system" : undefined, text: `${count} 個 token。對模型來說，這句話現在是 ${count} 個數字。` }),
   vectorFirstBeam: { id: "vector-system-1", text: "它們靠得很近。原因：未知。" },
   vectorMerged: { id: "vector-system-2", text: "人看的是意思。模型看的是引力。" },
+  /** Station 2 part II (星團引力 II · 分配注意力), said when the attention part starts. */
+  vectorAttention: [
+    { id: "vector-attention-1", text: "同一個字，在不同句子裡意思不一樣。AI 會看這個字該注意句子裡的哪些字。" },
+    { id: "vector-attention-2", text: "你只有一份能量。把它分給你覺得重要的字，看中間的字變成什麼意思。" },
+    { id: "vector-attention-3", text: "最後看看 AI 怎麼分。它的分法，來自它讀過的大量文字。" },
+  ],
   generationDone: { id: "generation-system", text: "生成完成。" },
   outputAnswer: { id: "output-system-1", text: "這個答案由模型生成。但這個問題對提問的人代表什麼，模型不知道。" },
   outputTurn: { id: "output-system-2", text: "現在，換你問了。" },
-} satisfies Record<string, VoiceSegment | ((count: number) => VoiceSegment)>;
+} satisfies Record<string, VoiceSegment | VoiceSegment[] | ((count: number) => VoiceSegment)>;
 
 export const RETURN_VOICE: VoiceSegment[] = RETURN_LINES.map((text, index) => ({ id: `output-return-${index + 1}`, text }));
 
 /** Every recorded clip the exhibition can play, for the recording session (README / ?voice-list). */
 export function voiceClipList(scenario: ScenarioFixture): Array<{ id: string; text: string }> {
   const intros = (Object.keys(VOICE_GUIDE) as SceneId[]).flatMap((scene) => introVoice(scene, scenario));
-  const system = [SYSTEM_LINES.inputAbsorb, SYSTEM_LINES.tokenizationDone(7), SYSTEM_LINES.vectorFirstBeam, SYSTEM_LINES.vectorMerged, SYSTEM_LINES.generationDone, SYSTEM_LINES.outputAnswer, SYSTEM_LINES.outputTurn];
+  const system = [SYSTEM_LINES.inputAbsorb, SYSTEM_LINES.tokenizationDone(7), SYSTEM_LINES.vectorFirstBeam, ...SYSTEM_LINES.vectorAttention, SYSTEM_LINES.vectorMerged, SYSTEM_LINES.generationDone, SYSTEM_LINES.outputAnswer, SYSTEM_LINES.outputTurn];
   return [...intros, ...system, ...RETURN_VOICE].filter((segment): segment is { id: string; text: string } => Boolean(segment.id));
 }
 
@@ -125,8 +127,10 @@ function outroLines(scene: SceneId, state: ExperienceState, scenario: ScenarioFi
     case "tokenization":
       return { title: `${scenario.inputTokens.length} 個 token。`, lines: [`對模型來說，這句話現在是 ${scenario.inputTokens.length} 個數字。`, "切好的字片留在這一站。一排數字飛向下一站。"] };
     case "vector": {
-      const merged = state.gravity.mergedIds.map((id) => tokenText(scenario, id));
-      return { title: "人看的是意思。模型看的是引力。", lines: [merged.length ? `「${merged.join("」「")}」撞成了一顆新星。` : "星團裡的星，彼此拉扯。", "新星累積能量，沿著進度帶射向下一站，成為答案第一個字的種子。"] };
+      const target = tokenText(scenario, focusSetup(scenario).targetId);
+      const reading = state.gravity.reading;
+      const picked = state.gravity.picked;
+      return { title: "人看的是意思。模型看的是引力。", lines: [reading ? `這句話裡的「${target}」，讀成了「${reading}」。` : "每顆星把注意力分給其他星，吸收它們的資訊。", picked ? `從最後一個 token 算出下一個字的機率，抽中了「${picked}」，帶去站 3。` : "從最後一個 token 算出下一個字的機率，帶去站 3。"] };
     }
     case "generation":
       return { title: "生成完成。", lines: [`水泵被壓了 ${state.generation.pumpCount} 次，答案一共冒出 ${scenario.answer.tokens.length} 塊。`] };
