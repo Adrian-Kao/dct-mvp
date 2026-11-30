@@ -13,29 +13,21 @@ export async function sliceSentence(page: Page) {
 }
 
 /**
- * Station 2 by keyboard: Space holds the magnet (wait for its neighbours), ↑ turns the knob, three tokens;
- * Enter 拉遠, Enter 進入注意力; ← → Space pour energy into 想念 and 一個; Enter 注入; then it runs by itself.
+ * Station 2 by keyboard: ↑ ↓ choose a Query, ← → choose a Key, Space pairs them; three perfect fits
+ * (人←想念, 一個←人, 會←人), then Enter twice for the reveal and the next token.
  */
 export async function playStarGravity(page: Page) {
   const shell = page.locator(".gravity-shell");
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
-  await expect(shell).toHaveAttribute("data-gravity-phase", "magnet");
-  await page.keyboard.press("Space");
-  await expect(shell).toHaveAttribute("data-gravity-holding", "true");
-  for (const visited of ["t04", "t04,t02", "t04,t02,t01"]) {
-    await expect(shell).toHaveAttribute("data-gravity-visited", visited, { timeout: 6_000 });
-    if (visited.length < 11) await page.keyboard.press("ArrowUp");
-  }
-  await page.keyboard.press("Enter");
-  await expect(shell).toHaveAttribute("data-gravity-phase", "galaxy");
-  await page.keyboard.press("Enter");
-  await expect(shell).toHaveAttribute("data-gravity-phase", "focus");
-  await pourInto(page, 3, 1100); // cursor 0 → 為什麼, 1 人, 2 會, 3 想念
-  await pourInto(page, 1, 800); // → 一個
-  await expect(shell).toHaveAttribute("data-gravity-reading", "心裡那一個、被想念的人");
-  await page.keyboard.press("Enter");
-  await expect(shell).toHaveAttribute("data-gravity-phase", "injected");
-  await expect(page.locator(".focus-compare")).toBeVisible({ timeout: 4_000 });
+  await expect(shell).toHaveAttribute("data-gravity-phase", "pair", { timeout: 6_000 });
+  // Both sides are ordered t07, t01, t04, t02, t06, t03, t05; the Query cursor starts at 0, the Key cursor at 1.
+  await pairByKeys(page, 4, 1); // 人(t06) ← 想念(t04)
+  await expect(shell).toHaveAttribute("data-gravity-perfect", "1", { timeout: 4_000 });
+  await pairByKeys(page, 2, 2); // 一個(t05) ← 人(t06)
+  await expect(shell).toHaveAttribute("data-gravity-perfect", "2", { timeout: 4_000 });
+  await pairByKeys(page, -1, -1); // 會(t03) ← 人(t02)
+  await expect(shell).toHaveAttribute("data-gravity-perfect", "3", { timeout: 4_000 });
+  await expect(page.locator(".qk-result")).toHaveCount(0, { timeout: 4_000 });
   await page.keyboard.press("Enter");
   await expect(shell).toHaveAttribute("data-gravity-phase", "everyone");
   await page.keyboard.press("Enter");
@@ -43,12 +35,12 @@ export async function playStarGravity(page: Page) {
   await expect(shell).toHaveAttribute("data-gravity-done", "true", { timeout: 4_000 });
 }
 
-/** Move the energy cursor `steps` to the right, then hold Space for `ms`. */
-export async function pourInto(page: Page, steps: number, ms: number) {
-  for (let step = 0; step < steps; step += 1) await page.keyboard.press("ArrowRight");
-  await page.keyboard.down("Space");
-  await page.waitForTimeout(ms);
-  await page.keyboard.up("Space");
+/** Move the Query cursor by `q` and the Key cursor by `k`, wait for the last pair to clear, then pair. */
+export async function pairByKeys(page: Page, q: number, k: number) {
+  await expect(page.locator(".qk-result")).toHaveCount(0, { timeout: 4_000 });
+  for (let step = 0; step < Math.abs(q); step += 1) await page.keyboard.press(q > 0 ? "ArrowDown" : "ArrowUp");
+  for (let step = 0; step < Math.abs(k); step += 1) await page.keyboard.press(k > 0 ? "ArrowRight" : "ArrowLeft");
+  await page.keyboard.press("Space");
 }
 
 /** Station 4: type a question, drop the marble, see it handed on. */

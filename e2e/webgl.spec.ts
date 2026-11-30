@@ -13,9 +13,9 @@ test("WebGL mode keeps one canvas through the star cluster and the pump", async 
   await page.getByLabel("場景").selectOption("vector");
   await page.getByRole("button", { name: "跳至所選場景" }).click();
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 9_000 });
-  await expect(page.locator(".word-particle")).toHaveCount(59);
+  await expect(page.locator(".qk-piece")).toHaveCount(14, { timeout: 6_000 });
   await page.keyboard.press("Space");
-  await expect(page.locator(".word-particle[data-captured='true']").first()).toBeVisible({ timeout: 6_000 });
+  await expect(page.locator(".qk-result")).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath("gravity-webgl-1366x768.png") });
   await page.keyboard.press("d");
   await page.getByLabel("場景").selectOption("generation");

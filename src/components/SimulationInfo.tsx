@@ -29,7 +29,7 @@ export function SimulationInfo({ open, onClose }: Props) {
           <li>token 編號是示意數字；之後會換成真實 tokenizer 的 ID。</li>
           <li>站 2 星團座標是手動排的示意位置；之後會換成真實 embedding 降維到三維的結果。</li>
           <li>站 2 光束粗細是示意的注意力權重；「結構」「情緒」等法則名稱是詮釋性的示意，之後會換成開源模型實測挑選的注意力頭。</li>
-          <li>滑鼠與鍵盤暫時代替實體裝置：按住拖曳＝握住磁星、按住星＝灌注意力能量、↑ ↓ 是換磁星的旋鈕、Enter 是站 2 的大按鈕、Space 是水泵。</li>
+          <li>滑鼠與鍵盤暫時代替實體裝置：按住拖曳＝抓起站 2 的拼塊（↑ ↓ 選 Q、← → 選 K、Space 配對）、Enter 是站 2 的大按鈕、Space 是水泵。</li>
         </ul>
         <button ref={closeRef} type="button" className="primary-button" onClick={onClose}>回到體驗</button>
       </section>

@@ -1,5 +1,5 @@
 import { buildDefaultAvatar, type Avatar } from "../data/avatar";
-import { focusSetup, magnetStars, modelEnergy, visitsNeeded, readEnergy, scoreFocus, type Energy, type FocusScore } from "../data/starGravity";
+import { bestKey, focusSetup, MAX_TRIES, PAIR_GOAL, pairFit, playableQueries, readEnergy, type PairResult } from "../data/starGravity";
 import { questionProblem } from "../data/questionChain";
 import type { ScenarioFixture } from "../data/scenarioTypes";
 import type { TransitionMode, TransitionVisualPhase } from "../motion/transitionTypes";
@@ -20,24 +20,16 @@ export interface ExperienceState {
   /** Station 0: the visitor's virtual image. Node coordinates only, cleared on every reset. */
   avatar: Avatar | null;
   /**
-   * Station 2 (Vectorize × Attention) · 星團引力. Part 1 · 磁星: hold a token as a magnet and watch similar
-   * words get pulled in; the knob switches the token; 拉遠 zooms out to the galaxies. Part 2 · 注意力:
-   * pour a fixed 100% of energy into the question's stars to decide what the target star means; 注入
-   * sends their light into it (no star merges), the model's weights are laid over, every star turns out to
-   * do the same at once, and the last token gives the next token's probabilities for station 3.
-   * Live motion and the energy being poured stay in the scene; this holds what the later stations need.
+   * Station 2 (Vectorize × Attention) · 星團引力: the cut tokens fall and explode into Query halves (left) and
+   * Key halves (right); the visitor drags one of each to the middle to see how well they fit (the attention
+   * weight). After enough perfect fits, every pair is revealed at once and the next token is drawn.
    */
   gravity: {
-    /** magnet: 磁星 · galaxy: zoomed out · focus: pouring energy · injected: compared with the model · everyone: every star at once · predicted: next-token candidates drawn. */
-    phase: "magnet" | "galaxy" | "focus" | "injected" | "everyone" | "predicted";
-    /** Which magnet star the knob points at. */
-    magnet: number;
-    /** Tokens held as a magnet long enough to see their neighbours, first visit first. */
-    visited: string[];
-    /** The visitor's split of the energy at 注入 (0..1 of the total per star). Null until then. */
-    energy: Energy | null;
-    score: FocusScore | null;
-    /** What the target star meant at 注入, e.g. 被想念的人. */
+    /** fall: tokens dropping and exploding · pair: matching halves · everyone: every Q with every K · predicted: next token drawn. */
+    phase: "fall" | "pair" | "everyone" | "predicted";
+    /** Every pair tried, first try first. */
+    pairs: PairResult[];
+    /** What the target token reads as after its best fit, e.g. 被想念的人. Empty until then. */
     reading: string;
     /** The next token drawn from the candidates (the answer's first token). Empty until then. */
     picked: string;
@@ -82,11 +74,8 @@ export type GuardMeta = { runId: number; sceneInstanceId: number };
 
 export type ExperienceAction =
   | { type: "AVATAR_SET"; avatar: Avatar }
-  | { type: "GRAVITY_MAGNET_VISITED"; tokenId: string }
-  | { type: "GRAVITY_MAGNET_TURN"; scenario: ScenarioFixture; delta: 1 | -1 }
-  | { type: "GRAVITY_ZOOM_OUT"; scenario: ScenarioFixture }
-  | { type: "GRAVITY_FOCUS_START" }
-  | { type: "GRAVITY_INJECT"; scenario: ScenarioFixture; energy: Energy }
+  | { type: "GRAVITY_EXPLODED" }
+  | { type: "GRAVITY_PAIR"; scenario: ScenarioFixture; queryId: string; keyId: string }
   | { type: "GRAVITY_ALL_QUERY" }
   | { type: "GRAVITY_PREDICT"; scenario: ScenarioFixture }
   | { type: "OUTPUT_SET_QUESTION"; text: string; via: "typed" | "card" }
@@ -121,23 +110,31 @@ function introCard(scene: SceneId): StationCardState | null {
 }
 
 function emptyGravity(source: InputSource = "user"): ExperienceState["gravity"] {
-  return { phase: "magnet", magnet: 0, visited: [], energy: null, score: null, reading: "", picked: "", source };
+  return { phase: "fall", pairs: [], reading: "", picked: "", source };
 }
 
-/** Presenter jumps past station 2: every magnet visited, the model's own split, the next token drawn. */
-function completeGravity(scenario: ScenarioFixture, source: InputSource): ExperienceState["gravity"] {
+/** Perfect fits found so far, one per query. */
+export function perfectFits(pairs: PairResult[]): PairResult[] {
+  return pairs.filter((pair, index) => pair.best && pairs.findIndex((other) => other.best && other.queryId === pair.queryId) === index);
+}
+
+/** The reveal opens after enough perfect fits, or after enough tries. */
+export function pairingDone(pairs: PairResult[]): boolean {
+  return perfectFits(pairs).length >= PAIR_GOAL || pairs.length >= MAX_TRIES;
+}
+
+/** What the target token reads as when paired with its key. */
+function readingFor(scenario: ScenarioFixture, pair: PairResult): string {
   const setup = focusSetup(scenario);
-  const energy = modelEnergy(setup);
-  return {
-    phase: "predicted",
-    magnet: 0,
-    visited: magnetStars(scenario).map((star) => star.tokenId),
-    energy,
-    score: scoreFocus(setup, energy),
-    reading: readEnergy(setup, energy),
-    picked: scenario.answer.tokens[0],
-    source,
-  };
+  return pair.queryId === setup.targetId ? readEnergy(setup, { [pair.keyId]: 1 }) : "";
+}
+
+/** Presenter jumps past station 2: the best key for the first few queries, the next token drawn. */
+function completeGravity(scenario: ScenarioFixture, source: InputSource): ExperienceState["gravity"] {
+  const { targetId } = focusSetup(scenario);
+  const queries = [targetId, ...playableQueries(scenario).filter((id) => id !== targetId)].slice(0, PAIR_GOAL);
+  const pairs = queries.map((id) => pairFit(scenario, id, bestKey(scenario, id)));
+  return { phase: "predicted", pairs, reading: readingFor(scenario, pairs[0]), picked: scenario.answer.tokens[0], source };
 }
 
 function emptyOutput(): ExperienceState["output"] {
@@ -203,30 +200,19 @@ export function experienceReducer(state: ExperienceState, action: ExperienceActi
     case "AVATAR_SET":
       if (state.scene !== "input" || state.scenePhase !== "ready") return state;
       return { ...state, avatar: action.avatar };
-    case "GRAVITY_MAGNET_VISITED": { // A magnet was held long enough to pull its neighbours in.
-      if (!gravityReady(state, "magnet") || state.gravity.visited.includes(action.tokenId)) return state;
-      return { ...state, gravity: { ...state.gravity, visited: [...state.gravity.visited, action.tokenId], source: "user" } };
+    case "GRAVITY_EXPLODED": // The tokens hit the middle and split into Query and Key halves.
+      if (!gravityReady(state, "fall")) return state;
+      return { ...state, gravity: { ...state.gravity, phase: "pair" } };
+    case "GRAVITY_PAIR": { // One Query and one Key met in the middle.
+      if (!gravityReady(state, "pair") || action.queryId === action.keyId || pairingDone(state.gravity.pairs)) return state;
+      const ids = action.scenario.inputTokens.map((token) => token.id);
+      if (!ids.includes(action.queryId) || !ids.includes(action.keyId)) return state;
+      const pair = pairFit(action.scenario, action.queryId, action.keyId);
+      const reading = pair.best ? readingFor(action.scenario, pair) || state.gravity.reading : state.gravity.reading;
+      return { ...state, gravity: { ...state.gravity, pairs: [...state.gravity.pairs, pair], reading, source: "user" } };
     }
-    case "GRAVITY_MAGNET_TURN": { // The knob: the next token becomes the magnet.
-      if (!gravityReady(state, "magnet")) return state;
-      const count = magnetStars(action.scenario).length;
-      return { ...state, gravity: { ...state.gravity, magnet: (state.gravity.magnet + action.delta + count) % count } };
-    }
-    case "GRAVITY_ZOOM_OUT": { // 拉遠: only after a few magnets (or all of them, for short questions).
-      if (!gravityReady(state, "magnet") || state.gravity.visited.length < visitsNeeded(action.scenario)) return state;
-      return { ...state, gravity: { ...state.gravity, phase: "galaxy" } };
-    }
-    case "GRAVITY_FOCUS_START":
-      if (!gravityReady(state, "galaxy")) return state;
-      return { ...state, gravity: { ...state.gravity, phase: "focus" } };
-    case "GRAVITY_INJECT": { // 注入: the split is final; light flows into the target and the model's weights follow.
-      if (!gravityReady(state, "focus")) return state;
-      const setup = focusSetup(action.scenario);
-      const energy = Object.fromEntries(setup.others.map((id) => [id, Math.max(0, action.energy[id] ?? 0)]));
-      return { ...state, gravity: { ...state.gravity, phase: "injected", energy, score: scoreFocus(setup, energy), reading: readEnergy(setup, energy) } };
-    }
-    case "GRAVITY_ALL_QUERY": // Every star was doing the same at the same time, with several heads in parallel.
-      if (!gravityReady(state, "injected")) return state;
+    case "GRAVITY_ALL_QUERY": // Every Query was matched with every Key at once, with several heads in parallel.
+      if (!gravityReady(state, "pair") || !pairingDone(state.gravity.pairs)) return state;
       return { ...state, gravity: { ...state.gravity, phase: "everyone" } };
     case "GRAVITY_PREDICT": // From the last token: the next token's candidates, and one drawn.
       if (!gravityReady(state, "everyone")) return state;

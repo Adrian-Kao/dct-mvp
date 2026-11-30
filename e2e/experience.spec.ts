@@ -12,8 +12,8 @@ test("presenter jump to the star cluster still requires grabbing, collapsing, pu
   await page.getByRole("button", { name: "跳至所選場景" }).click();
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
 
-  // 拉遠 stays off until three tokens have been held as a magnet.
-  await expect(page.getByRole("button", { name: "拉遠", exact: true })).toBeDisabled();
+  // The reveal stays off until three perfect fits are found.
+  await expect(page.getByRole("button", { name: "看全部的配對" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "抽出下一個字之後才能前進" })).toBeDisabled();
   await playStarGravity(page);
   await page.getByRole("button", { name: "帶著「想念」去站 3" }).click();

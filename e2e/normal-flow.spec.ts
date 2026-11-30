@@ -35,12 +35,12 @@ test("complete reduced-motion 2D flow from entrance scan to handing a question o
   await expect(page.locator(".slice-console")).toContainText("7 個 token。對模型來說，這句話現在是 7 個數字。");
   await page.getByRole("button", { name: "帶著編號前往站 2" }).click();
 
-  // Station 2: 磁星 three tokens, 拉遠, pour the energy, 注入, every star, next token.
-  await expect(page.getByRole("heading", { name: "意思越像的字，住得越近。" })).toBeVisible({ timeout: 6_000 });
+  // Station 2: the tokens explode into Query and Key halves; three perfect fits, every pair, next token.
+  await expect(page.getByRole("heading", { name: "把兩半拼起來。" })).toBeVisible({ timeout: 6_000 });
   await expect(page.locator(".progress-band")).toHaveAttribute("data-progress-station", "vector");
   await playStarGravity(page);
   await expect(page.getByRole("img", { name: /候選字 想念.*抽中/u })).toBeVisible();
-  await expect(page.locator(".mission-learned")).toContainText("它的分法來自它讀過的大量文字");
+  await expect(page.locator(".mission-learned")).toContainText("它的配法來自它讀過的大量文字");
   await page.getByRole("button", { name: "帶著「想念」去站 3" }).click();
 
   // Station 3: the answer line starts empty and every pump releases one bubble.

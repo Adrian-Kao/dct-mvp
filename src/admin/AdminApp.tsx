@@ -243,7 +243,7 @@ export default function AdminApp() {
 
       <section className="admin-card">
         <h2><span>站 2</span>引力：每個注意力頭（法則）的光束強度</h2>
-        <p className="admin-hint">這一列是從這顆星看過去，分給其他星的注意力比例（不算它自己），存檔時自動調成加起來 100%。站 2 後半段「分配注意力」裡，帶問號那顆星的這一列，就是觀眾分完能量後拿來比較的「AI 的分法」；最後「每顆星同時算」那一幕，會同時畫出前三個注意力頭各自拉得最緊的光絲。打勾的星是沒有手寫磁星資料時，前半段「找鄰居」依序當磁星的字。</p>
+        <p className="admin-hint">這一列是從這顆星看過去，分給其他星的注意力比例（不算它自己），存檔時自動調成加起來 100%。站 2 拼圖配對時，Q 和 K 的契合度就是第一個注意力頭這一列的比例，比例最高的那個字是「完美契合」；最後「每顆星同時算」那一幕，會同時畫出前三個注意力頭各自拉得最緊的光絲。</p>
         <div className="admin-row" role="tablist" aria-label="注意力頭">
           {heads.map((item, index) => (
             <button key={index} type="button" role="tab" aria-selected={item === head} className={item === head ? "admin-primary" : ""} onClick={() => setHeadIndex(index)}>注意力頭 {index + 1}・{item.name}</button>
