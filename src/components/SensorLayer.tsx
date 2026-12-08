@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { KinectInterpreter, type KinectBody, type KinectCursor, type KinectMessage } from "../input/kinect";
 import { LeapInterpreter, type LeapCursor, type LeapHand, type LeapMessage } from "../input/leap";
 import { BLADE_EVENT_NAME, dispatchSensorEvents, HAND_EVENT_NAME, type SensorCursor, type SensorEvent } from "../input/sensorEvents";
+import { useExperience } from "../app/ExperienceProvider";
 import { INPUT_SOURCES, rememberSource, SOURCE_LABEL, type InputSource, type SensorSettings } from "../input/sensorSettings";
 
 /**
@@ -32,14 +33,24 @@ export function SensorLayer({ settings }: { settings: SensorSettings }) {
     return () => window.removeEventListener("keydown", handleKey);
   }, []);
 
+  const { state } = useExperience();
+  const tip = source === "mouse" ? null : GESTURE_TIP[state.scene] ?? "這一站先用滑鼠或鍵盤";
+
   return (
     <div className="sensor-layer" aria-hidden="true" data-sensor-source={source}>
+      {tip && <div className="sensor-tip">✋ {tip}</div>}
       {source === "kinect" && <KinectInput settings={settings} debug={debug} />}
       {source === "leap" && <LeapInput settings={settings} debug={debug} />}
       {source === "mouse" && <StatusBar source="mouse" warning={false} text="用滑鼠和鍵盤操作" counts={null} />}
     </div>
   );
 }
+
+/** What to do with the hand at each station. */
+const GESTURE_TIP: Record<string, string> = {
+  tokenization: "揮刀：手往前伸，照中間箭頭的方向快速揮過句子",
+  vector: "把手（圓圈游標）移到發光的外圈上，握拳＝拍下；拍完握拳一下按大按鈕",
+};
 
 /* ---------- Shared pieces ---------- */
 

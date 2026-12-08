@@ -618,6 +618,9 @@
 .sensor-status.is-warning { color: #ffd38a; border-color: rgba(255, 200, 120, 0.5); }
 .sensor-counts { font-variant-numeric: tabular-nums; opacity: 0.8; }
 .sensor-hint { opacity: 0.55; }
+.sensor-tip { position: absolute; left: 50%; bottom: 14px; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; font-size: 14px; color: #fff; background: rgba(8, 12, 22, 0.75); border: 1px solid rgba(255, 214, 140, 0.45); white-space: nowrap; }
+/* The ring segment under a sensor hand. */
+.pulse-seg.is-aim path { stroke: #fff; stroke-width: 2; stroke-dasharray: 3 2; }
 .sensor-debug {
   position: absolute; left: 16px; bottom: 52px; width: 320px; padding: 8px; border-radius: 10px;
   background: rgba(6, 10, 18, 0.85); border: 1px solid rgba(120, 160, 220, 0.3); color: rgba(210, 230, 255, 0.8); font-size: 12px;

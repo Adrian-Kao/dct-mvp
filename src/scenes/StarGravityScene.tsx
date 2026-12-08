@@ -90,6 +90,8 @@ export function StarGravityScene() {
   const [flashes, setFlashes] = useState<Flash[]>([]);
   const [demo, setDemo] = useState(false);
   const [drawn, setDrawn] = useState(false);
+  /** The ring segment under a sensor hand (Kinect / Leap), outlined so the visitor sees what a fist would hit. */
+  const [aim, setAim] = useState<string | null>(null);
 
   const done = roundsDone(scenario, round);
   const stage: Stage = glowRound === round ? "glow" : "intro";
@@ -205,6 +207,8 @@ export function StarGravityScene() {
   };
 
   useEffect(() => { actionsRef.current = { hitWord, hitAt, pressButton, runDemo }; });
+  const wordAtRef = useRef(wordAt);
+  useEffect(() => { wordAtRef.current = wordAt; });
   const touchedRef = useRef(touched);
   useEffect(() => { touchedRef.current = touched; });
   const phaseRef = useRef(phase);
@@ -222,7 +226,13 @@ export function StarGravityScene() {
   useEffect(() => {
     const handle = (event: Event) => {
       const detail = (event as CustomEvent<HandDetail>).detail;
-      if (!detail || detail.phase !== "grab") return;
+      if (!detail) return;
+      if (detail.phase === "move") {
+        const word = phaseRef.current === "pulse" ? wordAtRef.current(detail.x, detail.y) : null;
+        setAim((previous) => (previous === word ? previous : word));
+        return;
+      }
+      if (detail.phase !== "grab") return;
       touchedRef.current();
       if (phaseRef.current === "pulse") actionsRef.current.hitAt(detail.x, detail.y);
       if (phaseRef.current !== "pulse" || roundsDoneRef.current) actionsRef.current.pressButton();
@@ -361,7 +371,7 @@ export function StarGravityScene() {
                     key={word}
                     role="button"
                     aria-label={`外圈 ${index + 1}：${word}${light ? (hit ? "（發光，已拍中）" : "（發光）") : ""}`}
-                    className={`pulse-seg${light ? " is-lit" : ""}${hit ? " is-hit" : ""}${flash ? (flash.ok ? " is-flash" : " is-wrong") : ""}`}
+                    className={`pulse-seg${light ? " is-lit" : ""}${aim === word ? " is-aim" : ""}${hit ? " is-hit" : ""}${flash ? (flash.ok ? " is-flash" : " is-wrong") : ""}`}
                     style={{ ["--seg" as string]: hsl(coreHue), ["--weight" as string]: light?.weight ?? 0 }}
                   >
                     <path d={sector(from, to)} />

@@ -1,6 +1,5 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { expect, test, type Page } from "@playwright/test";
-import { SYNONYMS } from "./helpers";
 
 // Runs the fake bridges (scripts/kinect-sim.mjs, scripts/leap-sim.mjs) and checks the switchable sensor layer:
 // status line, hand cursor, fist and slash detection, the debug panel, switching devices with I, and that a
@@ -90,32 +89,23 @@ async function jumpTo(page: Page, scene: string, reduced = true) {
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
 }
 
-const centre = async (page: Page, name: string) => {
-  const box = (await page.getByRole("img", { name, exact: true }).boundingBox())!;
-  return { x: box.x + box.width / 2, y: box.y + box.height / 2 };
-};
-
-test("星團引力 with a Leap hand: close the fist on a word, carry it to its synonym, open", async ({ page }) => {
+test("星團引力 with a Leap hand: point at a lit segment of the ring and make a fist to hit it", async ({ page }) => {
   leapHand(683, 384);
   await page.goto(`/?renderer=2d&input=leap&leapPort=${LEAP_PORT}`);
-  await jumpTo(page, "vector");
+  await jumpTo(page, "vector", false);
   const shell = page.locator(".gravity-shell");
-  await expect(shell).toHaveAttribute("data-gravity-phase", "pair", { timeout: 6_000 });
-  await page.waitForTimeout(1000); // the pieces fly out
-  const [word, synonym] = SYNONYMS[3];
-  const from = await centre(page, `${word}（切出來的字）`);
-  const to = await centre(page, `${synonym}（同義詞）`);
-  leapHand(from.x, from.y);
-  await page.waitForTimeout(400);
-  leapHand(from.x, from.y, 1);
-  await expect(page.locator(".qk-piece.is-dragging")).toHaveCount(1);
-  for (let k = 1; k <= 10; k += 1) {
-    leapHand(from.x + ((to.x - from.x) * k) / 10, from.y + ((to.y - from.y) * k) / 10, 1);
-    await page.waitForTimeout(60);
-  }
-  await page.waitForTimeout(400);
-  leapHand(to.x, to.y, 0);
-  await expect(page.locator(".qk-piece.is-q.is-seated")).toHaveCount(1, { timeout: 4_000 });
+  await expect(shell).toHaveAttribute("data-gravity-phase", "pulse", { timeout: 8_000 });
+  await expect(shell).toHaveAttribute("data-gravity-stage", "glow", { timeout: 4_000 });
+  const lit = page.getByRole("button", { name: /^外圈 \d：因為（發光）$/u });
+  const box = (await lit.boundingBox())!;
+  const at = { x: box.x + box.width / 2, y: box.y + box.height / 2 };
+  leapHand(at.x, at.y);
+  await expect(page.locator(".pulse-seg.is-aim")).toHaveCount(1);
+  await expect(page.locator(".sensor-tip")).toContainText("握拳");
+  leapHand(at.x, at.y, 1);
+  await expect(shell).toHaveAttribute("data-gravity-hits", "t01:因為");
+  leapHand(at.x, at.y, 0);
+  await expect(page.locator(".sensor-status")).toContainText("抓取 1");
 });
 
 test("切西瓜 with a Leap hand: a fast swing swings the blade through the sentence", async ({ page }) => {
