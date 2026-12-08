@@ -243,7 +243,7 @@ export default function AdminApp() {
 
       <section className="admin-card">
         <h2><span>站 2</span>引力：每個注意力頭（法則）的光束強度</h2>
-        <p className="admin-hint">這一列是從這顆星看過去，分給其他星的注意力比例（不算它自己），存檔時自動調成加起來 100%。站 2 拼完同義詞、回到句子裡時，帶問號那顆星看哪個字最多（第一個注意力頭這一列比例最高的字），就決定它讀成什麼；最後「每顆星同時算」那一幕，會同時畫出前三個注意力頭各自拉得最緊的光絲。</p>
+        <p className="admin-hint">這一列是從這顆星看過去，分給其他星的注意力比例（不算它自己），存檔時自動調成加起來 100%。站 2 圓盤輪完、全部一起亮時，帶問號那顆星看哪個字最多（第一個注意力頭這一列比例最高的字），就決定它讀成什麼；最後「每顆星同時算」那一幕，會同時畫出前三個注意力頭各自拉得最緊的光絲。</p>
         <div className="admin-row" role="tablist" aria-label="注意力頭">
           {heads.map((item, index) => (
             <button key={index} type="button" role="tab" aria-selected={item === head} className={item === head ? "admin-primary" : ""} onClick={() => setHeadIndex(index)}>注意力頭 {index + 1}・{item.name}</button>

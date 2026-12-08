@@ -112,6 +112,22 @@ export function validateScenario(value: unknown): ScenarioFixture {
     });
   }
 
+  if (data.pulse !== undefined) {
+    const pulse = data.pulse as Record<string, unknown>;
+    assert(typeof pulse === "object" && pulse !== null && Array.isArray(pulse.ring) && pulse.ring.length >= 4 && pulse.ring.length <= 10, "pulse.ring needs 4 to 10 words");
+    const ring = pulse.ring as unknown[];
+    assert(ring.every((word) => typeof word === "string" && word.length > 0) && new Set(ring).size === ring.length, "pulse.ring words must be distinct, non-empty strings");
+    assert(typeof pulse.lights === "object" && pulse.lights !== null, "pulse.lights is required");
+    Object.entries(pulse.lights as Record<string, unknown>).forEach(([id, list]) => {
+      assert(tokenIds.has(id), `pulse.lights.${id} is not an input token`);
+      assert(Array.isArray(list) && list.length >= 1, `pulse.lights.${id} needs at least one word`);
+      list.forEach((light, l) => {
+        const item = light as Record<string, unknown>;
+        assert(ring.includes(item.word) && typeof item.weight === "number" && item.weight > 0 && item.weight <= 1, `pulse.lights.${id}[${l}] needs a ring word and a weight 0..1`);
+      });
+    });
+  }
+
   assert(typeof data.answer === "object" && data.answer !== null, "answer is required");
   const answer = data.answer as Record<string, unknown>;
   assert(typeof answer.id === "string" && answer.id.length > 0, "answer.id is required");

@@ -1,5 +1,5 @@
 import { buildDefaultAvatar, type Avatar } from "../data/avatar";
-import { bestKey, focusSetup, readEnergy, SNAP_SIMILARITY, pairSimilarity, synonymPairs } from "../data/starGravity";
+import { bestKey, focusSetup, lightsFor, readEnergy, roundTokens } from "../data/starGravity";
 import { questionProblem } from "../data/questionChain";
 import type { ScenarioFixture } from "../data/scenarioTypes";
 import type { TransitionMode, TransitionVisualPhase } from "../motion/transitionTypes";
@@ -20,17 +20,19 @@ export interface ExperienceState {
   /** Station 0: the visitor's virtual image. Node coordinates only, cleared on every reset. */
   avatar: Avatar | null;
   /**
-   * Station 2 (Vectorize × Attention) · 星團引力: the cut tokens fall and explode into puzzle pieces, tokens on
-   * the left and their synonyms (nearest vectors) on the right; the visitor fits each token to its synonym.
-   * Then the sentence's attention is revealed (every token looks at every token at once) and the next token drawn.
+   * Station 2 (Vectorize × Attention) · 星團引力: a glowing round pad. The cut tokens drop into its middle one
+   * at a time; for each, the outer-ring segments holding the answer words it pushes toward light up, and the
+   * visitor hits them. Then every token lights the ring at once, and the next token is drawn.
    */
   gravity: {
-    /** fall: tokens dropping and exploding · pair: fitting tokens to synonyms · everyone: attention in the sentence · predicted: next token drawn. */
-    phase: "fall" | "pair" | "everyone" | "predicted";
-    /** Tokens already fitted to their synonym, in the order found. */
-    matched: string[];
-    /** Every try, right or wrong. */
-    tries: number;
+    /** fall: tokens dropping onto the pad · pulse: one token per round, hit the lit ring · everyone: all tokens at once · predicted: next token drawn. */
+    phase: "fall" | "pulse" | "everyone" | "predicted";
+    /** The round being played (an index into the input tokens); the token count when every round is over. */
+    round: number;
+    /** Lit segments hit, as "tokenId:word". */
+    hits: string[];
+    /** Hits on segments that were not lit. */
+    misses: number;
     /** What the target token reads as in the sentence, e.g. 被想念的人. Empty until the attention reveal. */
     reading: string;
     /** The next token drawn from the candidates (the answer's first token). Empty until then. */
@@ -77,7 +79,8 @@ export type GuardMeta = { runId: number; sceneInstanceId: number };
 export type ExperienceAction =
   | { type: "AVATAR_SET"; avatar: Avatar }
   | { type: "GRAVITY_EXPLODED" }
-  | { type: "GRAVITY_MATCH"; scenario: ScenarioFixture; tokenId: string; synonymOf: string }
+  | { type: "GRAVITY_HIT"; scenario: ScenarioFixture; word: string }
+  | { type: "GRAVITY_NEXT_ROUND"; scenario: ScenarioFixture }
   | { type: "GRAVITY_ALL_QUERY"; scenario: ScenarioFixture }
   | { type: "GRAVITY_PREDICT"; scenario: ScenarioFixture }
   | { type: "OUTPUT_SET_QUESTION"; text: string; via: "typed" | "card" }
@@ -112,12 +115,12 @@ function introCard(scene: SceneId): StationCardState | null {
 }
 
 function emptyGravity(source: InputSource = "user"): ExperienceState["gravity"] {
-  return { phase: "fall", matched: [], tries: 0, reading: "", picked: "", source };
+  return { phase: "fall", round: 0, hits: [], misses: 0, reading: "", picked: "", source };
 }
 
-/** Every token found its synonym. */
-export function pairingDone(scenario: ScenarioFixture, matched: string[]): boolean {
-  return synonymPairs(scenario).every((pair) => matched.includes(pair.tokenId));
+/** Every token has had its round. */
+export function roundsDone(scenario: ScenarioFixture, round: number): boolean {
+  return round >= roundTokens(scenario).length;
 }
 
 /** What the target token reads as in the sentence: by the token it pays most attention to. */
@@ -126,10 +129,11 @@ function readingFor(scenario: ScenarioFixture): string {
   return readEnergy(setup, { [bestKey(scenario, setup.targetId)]: 1 });
 }
 
-/** Presenter jumps past station 2: every pair fitted, the next token drawn. */
+/** Presenter jumps past station 2: every round played with every lit segment hit, the next token drawn. */
 function completeGravity(scenario: ScenarioFixture, source: InputSource): ExperienceState["gravity"] {
-  const matched = synonymPairs(scenario).map((pair) => pair.tokenId);
-  return { phase: "predicted", matched, tries: matched.length, reading: readingFor(scenario), picked: scenario.answer.tokens[0], source };
+  const rounds = roundTokens(scenario);
+  const hits = rounds.flatMap((id) => lightsFor(scenario, id).map((light) => `${id}:${light.word}`));
+  return { phase: "predicted", round: rounds.length, hits, misses: 0, reading: readingFor(scenario), picked: scenario.answer.tokens[0], source };
 }
 
 function emptyOutput(): ExperienceState["output"] {
@@ -195,19 +199,23 @@ export function experienceReducer(state: ExperienceState, action: ExperienceActi
     case "AVATAR_SET":
       if (state.scene !== "input" || state.scenePhase !== "ready") return state;
       return { ...state, avatar: action.avatar };
-    case "GRAVITY_EXPLODED": // The tokens hit the middle and split into Query and Key halves.
+    case "GRAVITY_EXPLODED": // The tokens landed on the pad: the first round starts.
       if (!gravityReady(state, "fall")) return state;
-      return { ...state, gravity: { ...state.gravity, phase: "pair" } };
-    case "GRAVITY_MATCH": { // A token was dropped on a synonym.
-      if (!gravityReady(state, "pair") || state.gravity.matched.includes(action.tokenId)) return state;
-      const ids = synonymPairs(action.scenario).map((pair) => pair.tokenId);
-      if (!ids.includes(action.tokenId) || !ids.includes(action.synonymOf) || state.gravity.matched.includes(action.synonymOf)) return state;
-      const fits = pairSimilarity(action.scenario, action.tokenId, action.synonymOf) >= SNAP_SIMILARITY;
-      const matched = fits ? [...state.gravity.matched, action.tokenId] : state.gravity.matched;
-      return { ...state, gravity: { ...state.gravity, matched, tries: state.gravity.tries + 1, source: "user" } };
+      return { ...state, gravity: { ...state.gravity, phase: "pulse", round: 0 } };
+    case "GRAVITY_HIT": { // A hand hit a ring segment during a round.
+      if (!gravityReady(state, "pulse") || roundsDone(action.scenario, state.gravity.round)) return state;
+      const tokenId = roundTokens(action.scenario)[state.gravity.round];
+      const lit = lightsFor(action.scenario, tokenId).some((light) => light.word === action.word);
+      if (!lit) return { ...state, gravity: { ...state.gravity, misses: state.gravity.misses + 1, source: "user" } };
+      const key = `${tokenId}:${action.word}`;
+      if (state.gravity.hits.includes(key)) return state;
+      return { ...state, gravity: { ...state.gravity, hits: [...state.gravity.hits, key], source: "user" } };
     }
-    case "GRAVITY_ALL_QUERY": // In the sentence, every token looks at every token at once, with several heads in parallel.
-      if (!gravityReady(state, "pair") || !pairingDone(action.scenario, state.gravity.matched)) return state;
+    case "GRAVITY_NEXT_ROUND": // The lights faded: the next token drops in.
+      if (!gravityReady(state, "pulse") || roundsDone(action.scenario, state.gravity.round)) return state;
+      return { ...state, gravity: { ...state.gravity, round: state.gravity.round + 1 } };
+    case "GRAVITY_ALL_QUERY": // Every token at once, with several heads in parallel.
+      if (!gravityReady(state, "pulse") || !roundsDone(action.scenario, state.gravity.round)) return state;
       return { ...state, gravity: { ...state.gravity, phase: "everyone", reading: readingFor(action.scenario) } };
     case "GRAVITY_PREDICT": // From the last token: the next token's candidates, and one drawn.
       if (!gravityReady(state, "everyone")) return state;

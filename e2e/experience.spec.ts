@@ -12,8 +12,8 @@ test("presenter jump to the star cluster still requires grabbing, collapsing, pu
   await page.getByRole("button", { name: "跳至所選場景" }).click();
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
 
-  // The reveal stays off until every word is fitted.
-  await expect(page.getByRole("button", { name: "回到句子裡" })).toBeDisabled();
+  // The reveal stays off until every token has had its round.
+  await expect(page.getByRole("button", { name: "全部一起亮" })).toBeDisabled();
   await expect(page.getByRole("button", { name: "抽出下一個字之後才能前進" })).toBeDisabled();
   await playStarGravity(page);
   await page.getByRole("button", { name: "帶著「想念」去站 3" }).click();
