@@ -1,39 +1,38 @@
 import { describe, expect, it } from "vitest";
 import rawScenario from "../data/scenario.json";
 import { validateScenario } from "../data/validateScenario";
-import { bestKey, focusSetup, nextCandidates, pairSimilarity, parallelPulls, readEnergy, SNAP_SIMILARITY, synonymOrder, synonymPairs, tokenHue } from "../data/starGravity";
+import { bestKey, focusSetup, lightsFor, nextCandidates, parallelPulls, readEnergy, ringTotals, ringWords, roundTokens, tokenHue } from "../data/starGravity";
 import type { ScenarioFixture } from "../data/scenarioTypes";
 
 const scenario = validateScenario(rawScenario);
 
-describe("星團引力: tokens and their synonyms", () => {
+describe("星團引力: the glowing pad", () => {
   it("colours tokens by their embedding: the two 人 share a colour", () => {
     expect(tokenHue(scenario, "t02")).toBe(tokenHue(scenario, "t06"));
     expect(tokenHue(scenario, "t04")).not.toBe(tokenHue(scenario, "t02"));
   });
 
-  it("pairs each content token (each text once) with its closest neighbour", () => {
-    const pairs = synonymPairs(scenario);
-    expect(pairs.map((pair) => `${pair.text}=${pair.synonym}`)).toEqual(["為什麼=為何", "人=人類", "會=能夠", "想念=思念", "一個=某個"]);
-    expect(new Set(pairs.map((pair) => pair.shape)).size).toBe(5);
-    const order = synonymOrder(scenario);
-    expect([...order].sort()).toEqual(pairs.map((pair) => pair.tokenId).sort());
-    expect(order.every((id, index) => pairs[index].tokenId !== id)).toBe(true); // shuffled: none level with its token
-  });
-
-  it("snaps only a token and its own synonym", () => {
-    expect(pairSimilarity(scenario, "t04", "t04")).toBeCloseTo(0.91);
-    for (const a of ["t01", "t02", "t03", "t04", "t05"]) {
-      for (const b of ["t01", "t02", "t03", "t04", "t05"]) {
-        expect(pairSimilarity(scenario, a, b) >= SNAP_SIMILARITY).toBe(a === b);
-      }
-    }
+  it("rings the pad with answer words; each token lights some of them", () => {
+    const ring = ringWords(scenario);
+    expect(ring).toHaveLength(8);
+    expect(ring.every((word) => scenario.answer.tokens.includes(word))).toBe(true);
+    expect(roundTokens(scenario)).toHaveLength(7);
+    expect(lightsFor(scenario, "t04")[0]).toEqual({ word: "想念", weight: 0.9 });
+    // Same word, different context: the two 人 light different segments.
+    expect(lightsFor(scenario, "t02").map((light) => light.word)).not.toEqual(lightsFor(scenario, "t06").map((light) => light.word));
+    expect(Math.max(...Object.values(ringTotals(scenario)))).toBe(1);
     expect(bestKey(scenario, "t06")).toBe("t04");
   });
 
-  it("falls back to common synonyms without hand-written neighbours", () => {
-    const plain = { ...scenario, magnet: undefined } as ScenarioFixture;
-    expect(synonymPairs(plain).map((pair) => pair.synonym)).toEqual(["為何", "人類", "能夠", "思念", "某個"]);
+  it("makes up a ring and lights without hand-written data", () => {
+    const plain = { ...scenario, pulse: undefined } as ScenarioFixture;
+    const ring = ringWords(plain);
+    expect(ring.length).toBeGreaterThanOrEqual(4);
+    for (const id of roundTokens(plain)) {
+      const lights = lightsFor(plain, id);
+      expect(lights.length).toBeGreaterThanOrEqual(1);
+      expect(lights.every((light) => ring.includes(light.word))).toBe(true);
+    }
   });
 
   it("reads the target by the key it fits best", () => {

@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 
 /** Station 1: swing the keyboard "blade" until the sentence is cut into all its tokens. */
 export async function sliceSentence(page: Page) {
@@ -12,29 +12,23 @@ export async function sliceSentence(page: Page) {
   await expect(shell).toHaveAttribute("data-slice-complete", "true");
 }
 
-/** The words on the left and their synonyms on the right, in the default question. */
-export const SYNONYMS: Array<[string, string]> = [["為什麼", "為何"], ["人", "人類"], ["會", "能夠"], ["想念", "思念"], ["一個", "某個"]];
-
-/** Drag a cut word onto a synonym with the mouse. */
-export async function dragWordTo(page: Page, word: string, synonym: string) {
-  const from = (await page.getByRole("img", { name: `${word}（切出來的字）`, exact: true }).boundingBox())!;
-  const to = (await page.getByRole("img", { name: `${synonym}（同義詞）`, exact: true }).boundingBox())!;
-  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
-  await page.mouse.down();
-  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
-  await page.mouse.up();
-}
-
-/** Station 2: fit every word to its synonym by mouse, then Enter twice for the attention reveal and the next token. */
+/**
+ * Station 2: every round, wait for the ring to light and hit each lit segment with Space; after the last round,
+ * Enter twice for "all at once" and the next token. The rounds are timed, so this takes a while.
+ */
 export async function playStarGravity(page: Page) {
+  test.info().setTimeout(test.info().timeout + 45_000);
   const shell = page.locator(".gravity-shell");
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
-  await expect(shell).toHaveAttribute("data-gravity-phase", "pair", { timeout: 6_000 });
-  await page.waitForTimeout(1000); // the pieces fly out of the burst
-  for (const [index, [word, synonym]] of SYNONYMS.entries()) {
-    await dragWordTo(page, word, synonym);
-    await expect(page.locator(".qk-piece.is-q.is-seated")).toHaveCount(index + 1, { timeout: 4_000 });
+  await expect(shell).toHaveAttribute("data-gravity-phase", "pulse", { timeout: 6_000 });
+  for (let round = 0; round < 7; round += 1) {
+    await expect(shell).toHaveAttribute("data-gravity-round", String(round), { timeout: 6_000 });
+    await expect(shell).toHaveAttribute("data-gravity-stage", "glow", { timeout: 3_000 });
+    const before = (await shell.getAttribute("data-gravity-hits"))!.split(",").filter(Boolean).length;
+    await page.keyboard.press("Space");
+    await expect(shell).toHaveAttribute("data-gravity-hits", new RegExp(`^([^,]+,){${before}}[^,]+$`, "u"));
   }
+  await expect(shell).toHaveAttribute("data-gravity-round", "7", { timeout: 6_000 });
   await page.keyboard.press("Enter");
   await expect(shell).toHaveAttribute("data-gravity-phase", "everyone");
   await page.keyboard.press("Enter");

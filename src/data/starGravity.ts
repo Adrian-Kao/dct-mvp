@@ -2,32 +2,23 @@ import { linksFrom, tokenText } from "./attention";
 import type { FocusFixture, FocusReading, ScenarioFixture } from "./scenarioTypes";
 
 /**
- * Station 2 · 星團引力 · 字和同義詞的拼圖.
+ * Station 2 · 星團引力 · 發光圓盤.
  *
- * The cut tokens fall into the middle of the screen and explode: each token flies to the left as a puzzle piece
- * with a tab (凸), and its synonym, a nearby word in the (illustrative) embedding space, lands on the right with
- * the matching notch (凹). Colour comes from the vector: close vectors, close colours. The visitor drags a token
- * onto its synonym; the fit is their similarity. That is the vector part: meaning is position, and close
- * meanings sit close. Then the attention part: in the sentence every token looks at every other token at once,
- * under several heads, and the second 人 reads as 被想念的人; from the last token the next token comes out as a
- * probability over candidates.
+ * A round pad. The tokens cut at station 1 drop into its middle one at a time. For each token, segments of the
+ * outer ring light up: the ring holds words of the final answer, and a lit segment is a word this token pushes
+ * the answer toward, brighter for a bigger push (illustrative: what the token carries after attention has mixed
+ * in the rest of the sentence). The visitor hits the lit segments before they fade. The two 人 light different
+ * segments: same word, different context. Then every token lights the ring at once, under several heads in
+ * parallel, and from the last token the next token comes out as a probability over candidates.
  */
 export const IDLE_DEMO_MS = 15_000;
-/** A pair at least this similar snaps together. */
-export const SNAP_SIMILARITY = 0.75;
-/** How many tab shapes there are (pairs beyond this reuse them). */
-export const SHAPE_COUNT = 5;
+/** How long a round shows its token before the ring lights, and how long the lights stay. */
+export const ROUND_INTRO_MS = 700;
+export const ROUND_GLOW_MS = 3200;
 
 const PUNCTUATION = /^[\s\p{P}\p{S}]+$/u;
 /** Below this much of the energy given out, a reading is still unknown. */
 const MIN_SPENT = 0.2;
-
-/** Synonyms for common words, used when a question has no hand-written neighbours (magnet.stars). */
-const COMMON_SYNONYMS: Record<string, string> = {
-  為什麼: "為何", 人: "人類", 會: "能夠", 想念: "思念", 一個: "某個", 我: "自己", 你: "您", 喜歡: "喜愛", 怎麼: "如何",
-  可以: "能夠", 什麼: "何物", 時候: "時刻", 朋友: "友人", 快樂: "開心", 難過: "傷心", 害怕: "恐懼", 知道: "曉得",
-  覺得: "認為", 想: "思考", 愛: "喜愛", 家: "家庭", 世界: "天下", 未來: "將來", 工作: "職業", 時間: "光陰",
-};
 
 /** Deterministic 0..1 from a string. */
 export function hash01(text: string): number {
@@ -42,70 +33,38 @@ export function tokenHue(scenario: ScenarioFixture, id: string): number {
   return Math.round(((Math.atan2(z + y * 0.5, x) * 180) / Math.PI + 360 + 200) % 360);
 }
 
-export interface SynonymPair {
-  /** The token on the left (each text once: the two 人 share one piece). */
-  tokenId: string;
-  text: string;
-  /** Its synonym on the right: the closest word in the (illustrative) embedding space. */
-  synonym: string;
-  /** Cosine similarity of the token and its synonym, -1..1. */
-  similarity: number;
-  /** Which tab/notch shape the pair shares, 0..SHAPE_COUNT-1. */
-  shape: number;
+export interface Light { word: string; weight: number }
+
+/** The ring's words, clockwise from the top: hand-written, or the first answer words worth showing. */
+export function ringWords(scenario: ScenarioFixture): string[] {
+  if (scenario.pulse) return scenario.pulse.ring;
+  const words = scenario.answer.tokens.map((token) => token.trim()).filter((token) => token.length >= 2 && !PUNCTUATION.test(token));
+  return [...new Set(words)].slice(0, 8);
 }
 
-/** The pairs to play: each content token (each text once) with its closest neighbour. */
-export function synonymPairs(scenario: ScenarioFixture): SynonymPair[] {
-  const seen = new Set<string>();
-  const pairs: SynonymPair[] = [];
-  for (const token of scenario.inputTokens) {
-    const text = token.text.trim();
-    if (!text || PUNCTUATION.test(text) || seen.has(text)) continue;
-    seen.add(text);
-    const star = scenario.magnet?.stars.find((item) => tokenText(scenario, item.tokenId) === text);
-    const top = star?.neighbors.reduce((best, item) => (item.similarity > best.similarity ? item : best));
-    const synonym = top?.text ?? COMMON_SYNONYMS[text];
-    if (!synonym || synonym === text) continue;
-    pairs.push({ tokenId: token.id, text, synonym, similarity: top?.similarity ?? 0.85, shape: pairs.length % SHAPE_COUNT });
-  }
-  return pairs;
+/** The segments one token lights, brightest first. Without hand-written data: two words picked by a hash. */
+export function lightsFor(scenario: ScenarioFixture, tokenId: string): Light[] {
+  const written = scenario.pulse?.lights[tokenId];
+  if (written) return [...written].sort((a, b) => b.weight - a.weight);
+  const ring = ringWords(scenario);
+  if (ring.length === 0) return [];
+  const text = tokenText(scenario, tokenId);
+  const first = Math.floor(hash01(`${scenario.id}:${text}:a`) * ring.length);
+  const second = (first + 1 + Math.floor(hash01(`${scenario.id}:${text}:b`) * (ring.length - 1))) % ring.length;
+  return [{ word: ring[first], weight: 0.8 }, ...(second !== first ? [{ word: ring[second], weight: 0.5 }] : [])];
 }
 
-function cosine(a: number[], b: number[]): number {
-  const dot = a.reduce((sum, value, index) => sum + value * (b[index] ?? 0), 0);
-  const size = Math.hypot(...a) * Math.hypot(...b);
-  return size > 0 ? dot / size : 0;
+/** A round per input token, in sentence order. */
+export function roundTokens(scenario: ScenarioFixture): string[] {
+  return scenario.inputTokens.map((token) => token.id);
 }
 
-/**
- * How similar a token is to the synonym of another token. Its own synonym: the prepared similarity. Another
- * one: the hand-written neighbour similarity if that word is listed, otherwise a low guess from the tokens'
- * positions; always below the snap line.
- */
-export function pairSimilarity(scenario: ScenarioFixture, tokenId: string, synonymOf: string): number {
-  const pairs = synonymPairs(scenario);
-  const own = pairs.find((pair) => pair.tokenId === tokenId);
-  const other = pairs.find((pair) => pair.tokenId === synonymOf);
-  if (!own || !other) return 0;
-  if (tokenId === synonymOf) return own.similarity;
-  const listed = scenario.magnet?.stars.find((star) => tokenText(scenario, star.tokenId) === own.text)?.neighbors.find((item) => item.text === other.synonym);
-  if (listed) return Math.min(listed.similarity, SNAP_SIMILARITY - 0.05);
-  const positions = scenario.vectorSpace.tokenPositions;
-  const guess = 0.15 + Math.max(0, cosine(positions[tokenId] ?? [0, 0, 0], positions[synonymOf] ?? [0, 0, 0])) * 0.4;
-  return Math.round(Math.min(guess, SNAP_SIMILARITY - 0.1) * 100) / 100;
-}
-
-/** The right column: the synonyms shuffled (the same way every time), none level with its own token. */
-export function synonymOrder(scenario: ScenarioFixture): string[] {
-  const ids = synonymPairs(scenario).map((pair) => pair.tokenId);
-  if (ids.length < 2) return ids;
-  const shuffled = [...ids].sort((a, b) => hash01(`${scenario.id}:${a}`) - hash01(`${scenario.id}:${b}`));
-  // A cyclic shift if any synonym still sits on its own token's row.
-  for (let shift = 0; shift < ids.length; shift += 1) {
-    const order = shuffled.map((_, index) => shuffled[(index + shift) % ids.length]);
-    if (order.every((id, index) => ids[index] !== id)) return order;
-  }
-  return shuffled;
+/** Every token's lights added up: how much the whole sentence pushes each ring word (0..1, the top one is 1). */
+export function ringTotals(scenario: ScenarioFixture): Record<string, number> {
+  const totals: Record<string, number> = Object.fromEntries(ringWords(scenario).map((word) => [word, 0]));
+  for (const id of roundTokens(scenario)) for (const light of lightsFor(scenario, id)) totals[light.word] = (totals[light.word] ?? 0) + light.weight;
+  const top = Math.max(...Object.values(totals), 0.0001);
+  return Object.fromEntries(Object.entries(totals).map(([word, value]) => [word, value / top]));
 }
 
 /** The key a query fits best. */

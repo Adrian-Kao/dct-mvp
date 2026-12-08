@@ -9,13 +9,13 @@ const scenario = validateScenario(rawScenario);
 describe("voice guide (5 stations)", () => {
   it("uses the direct script: every station says what the AI does and what to do", () => {
     expect(VOICE_GUIDE.input.lines[0]).toBe("你現在是一個 AI。");
-    expect(VOICE_GUIDE.vector.title).toContain("把意思相近的字拼起來");
-    expect(SYSTEM_LINES.vectorAttention.map((line) => line.text).join("")).toContain("同時在看所有的字");
+    expect(VOICE_GUIDE.vector.title).toContain("拍下發光的字");
+    expect(SYSTEM_LINES.vectorAttention.map((line) => line.text).join("")).toContain("同時亮起來");
     expect(RETURN_LINES[0]).toContain("交給下一個人");
   });
 
   it("never says 理解 at station 2", () => {
-    const state = { ...createInitialState(scenario.id), gravity: { phase: "predicted" as const, matched: [], tries: 0, reading: "被想念的人", picked: "想念", source: "user" as const } };
+    const state = { ...createInitialState(scenario.id), gravity: { phase: "predicted" as const, round: 7, hits: [], misses: 0, reading: "被想念的人", picked: "想念", source: "user" as const } };
     const outro = stationCardContent({ kind: "outro", scene: "vector", target: "generation" }, state, scenario)!;
     const intro = stationCardContent({ kind: "intro", scene: "vector" }, state, scenario)!;
     expect([outro.title, ...outro.lines, intro.title, ...intro.lines].join("")).not.toContain("理解");

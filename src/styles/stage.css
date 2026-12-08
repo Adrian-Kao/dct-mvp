@@ -562,40 +562,40 @@
 .candidate-star.is-picked i { box-shadow: 0 0 50px rgb(var(--choice-rgb)), 0 0 100px rgba(var(--choice-rgb),.5); background: radial-gradient(circle, #fff 0 22%, rgb(var(--choice-rgb)) 50%, transparent 72%); }
 .candidate-star.is-picked strong { color: rgb(var(--choice-rgb)); font-size: 24px; }
 .candidate-star.is-picked::after { content: "抽中"; position: absolute; top: -18px; color: rgb(var(--choice-rgb)); font-size: 12px; letter-spacing: .2em; }
-.reduced-motion :is(.focus-star, .gravity-beams .is-flow, .qk-piece, .fall-token) { transition: none; animation: none; }
+.reduced-motion :is(.focus-star, .gravity-beams .is-flow, .pulse-seg path, .pulse-timer, .fall-token) { transition: none; animation: none; }
 
-/* Station 2 · 星團引力: fall, explode, fit each token (凸) to its synonym (凹) */
-.qk-field { cursor: grab; touch-action: none; }
-.qk-field.is-dragging { cursor: grabbing; }
+/* Station 2 · 星團引力: a glowing round pad; hit the lit ring segments */
+.pulse-pad { position: absolute; left: 50%; top: 47%; height: min(96%, 600px); aspect-ratio: 1; transform: translate(-50%, -50%); overflow: visible; cursor: pointer; touch-action: none; user-select: none; }
+.pulse-rim { fill: rgba(8,12,22,.9); stroke: rgba(var(--signal-rgb),.55); stroke-width: 2.5; filter: drop-shadow(0 0 10px rgba(var(--signal-rgb),.7)) drop-shadow(0 0 26px rgba(var(--signal-rgb),.35)); }
+.pulse-seg path { fill: rgba(30,40,60,.55); stroke: rgba(var(--signal-rgb),.25); stroke-width: .6; transition: fill .25s, filter .25s; }
+.pulse-seg text { fill: rgba(233,238,244,.42); font-size: 9.5px; font-weight: 700; text-anchor: middle; dominant-baseline: central; pointer-events: none; transition: fill .25s; }
+.pulse-seg .pulse-key { fill: rgba(165,178,194,.35); font-size: 4.5px; font-weight: 400; }
+.pulse-seg.is-lit path { fill: color-mix(in srgb, var(--seg) calc(30% + var(--weight) * 60%), rgba(8,12,22,.6)); filter: drop-shadow(0 0 calc(4px + var(--weight) * 10px) var(--seg)); animation: seg-pulse .8s ease-in-out infinite alternate; }
+.pulse-seg.is-lit text { fill: #fff; }
+.pulse-seg.is-hit path { fill: #fff; filter: drop-shadow(0 0 16px var(--seg)) drop-shadow(0 0 30px #fff); animation: none; }
+.pulse-seg.is-hit text { fill: rgb(8,12,22); }
+.pulse-seg.is-flash path { animation: seg-hit .45s ease-out; }
+.pulse-seg.is-wrong path { animation: seg-wrong .45s ease-out; }
+@keyframes seg-pulse { to { filter: drop-shadow(0 0 calc(8px + var(--weight) * 16px) var(--seg)) brightness(1.25); } }
+@keyframes seg-hit { 0% { transform: scale(1.06); } 100% { transform: none; } }
+@keyframes seg-wrong { 0%, 100% { fill: rgba(30,40,60,.55); } 30% { fill: rgba(255,90,90,.55); } }
+.pulse-core { fill: rgba(10,14,26,.95); stroke: var(--seg, rgba(var(--signal-rgb),.6)); stroke-width: 1.2; filter: drop-shadow(0 0 8px var(--seg, rgba(var(--signal-rgb),.6))); }
+.pulse-timer { fill: none; stroke: var(--seg); stroke-width: 1.6; stroke-dasharray: 320; stroke-dashoffset: 0; transform: rotate(-90deg); animation: pulse-timer linear forwards; opacity: .8; }
+@keyframes pulse-timer { to { stroke-dashoffset: 320; } }
+.pulse-token { font-size: 22px; font-weight: 800; text-anchor: middle; dominant-baseline: central; pointer-events: none; animation: token-drop .45s cubic-bezier(.3,1.4,.5,1) both; }
+.pulse-token.is-done { fill: rgb(var(--choice-rgb)); font-size: 28px; }
+@keyframes token-drop { from { transform: translateY(-60px) scale(.6); opacity: 0; } }
+.pulse-count { fill: var(--muted); font-size: 5.5px; letter-spacing: .1em; text-anchor: middle; pointer-events: none; }
+.pulse-log { position: absolute; left: 14px; top: 4%; display: grid; gap: 6px; margin: 0; padding: 0; list-style: none; font-size: 14px; pointer-events: none; }
+.pulse-log li { display: flex; align-items: baseline; gap: 6px; animation: appended-fragment .35s ease-out both; }
+.pulse-log b { color: var(--seg); font-size: 16px; }
+.pulse-log span { color: var(--muted); }
+.pulse-log em { padding: 1px 7px; border: 1px solid rgba(165,178,194,.3); border-radius: 999px; color: var(--muted); font-style: normal; font-size: 12px; }
+.pulse-log em.is-hit { border-color: var(--seg); color: #fff; background: color-mix(in srgb, var(--seg) 35%, transparent); }
 .fall-row { position: absolute; left: 50%; top: 46%; display: flex; gap: 10px; transform: translate(-50%, -50%); pointer-events: none; }
 .fall-token { padding: 8px 12px; border: 1px solid var(--piece); border-radius: 10px; background: rgba(8,12,20,.85); color: var(--piece); font-size: 22px; font-weight: 700; box-shadow: 0 0 18px color-mix(in srgb, var(--piece) 50%, transparent); animation: token-fall 1.1s cubic-bezier(.5,0,.8,.4) both; animation-delay: calc(var(--i) * 40ms); }
 @keyframes token-fall { from { transform: translateY(-70vh) rotate(-6deg); opacity: 0; } 70% { opacity: 1; } to { transform: none; } }
-.qk-field.is-boom .fall-token { animation: token-burst .45s ease-out forwards; }
-@keyframes token-burst { to { transform: scale(1.6); opacity: 0; filter: blur(3px) brightness(2); } }
-.qk-boom { position: absolute; left: 50%; top: 46%; width: 30px; height: 30px; border-radius: 50%; transform: translate(-50%, -50%); background: radial-gradient(circle, #fff, rgba(var(--choice-rgb),.8) 40%, transparent 70%); animation: qk-boom .6s ease-out forwards; pointer-events: none; }
-@keyframes qk-boom { to { width: 900px; height: 900px; opacity: 0; } }
-.qk-side { position: absolute; top: 0; margin: 0; color: var(--muted); font-size: 12px; letter-spacing: .14em; pointer-events: none; }
-.qk-side.is-q { left: 14px; }
-.qk-side.is-k { right: 14px; }
-.qk-piece { position: absolute; z-index: 60; display: grid; place-items: center; width: 114px; height: 56px; transform: translate(-50%, -50%); transition: left .9s cubic-bezier(.2,.9,.25,1.15), top .9s cubic-bezier(.2,.9,.25,1.15), transform .4s; pointer-events: none; }
-.qk-piece svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
-.qk-piece path { fill: color-mix(in srgb, var(--piece) 22%, rgba(8,12,20,.9)); stroke: var(--piece); stroke-width: 2; filter: drop-shadow(0 0 8px color-mix(in srgb, var(--piece) 60%, transparent)); transition: fill .3s; }
-.qk-piece strong { position: relative; color: #fff; font-size: 19px; font-weight: 700; text-shadow: 0 0 10px rgba(0,0,0,.9); }
-.qk-piece.is-k strong { translate: 7px 0; }
-.qk-piece.is-q strong { translate: -7px 0; }
-.qk-piece.is-new path { animation: qk-snap .6s ease-out; }
-@keyframes qk-snap { 0% { filter: drop-shadow(0 0 0 var(--piece)) brightness(2.2); } 100% { filter: drop-shadow(0 0 22px var(--piece)) brightness(1.3); } }
 .focus-star .focus-reading { position: absolute; top: calc(100% + 26px); left: 50%; transform: translateX(-50%); padding: 2px 8px; border: 1px solid rgba(var(--choice-rgb),.6); border-radius: 999px; background: rgba(8,12,20,.85); color: rgb(var(--choice-rgb)); font-size: 13px; white-space: nowrap; }
-.qk-sim { position: absolute; left: calc(50% + 112px); z-index: 110; transform: translateY(-50%); color: rgb(var(--choice-rgb)); font-size: 12px; letter-spacing: .08em; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; animation: appended-fragment .4s ease-out both; }
-.qk-miss { position: absolute; z-index: 140; transform: translate(-50%, -150%); padding: 2px 10px; border: 1px solid rgba(255,120,120,.6); border-radius: 999px; background: rgba(40,10,14,.85); color: #ff9a9a; font-size: 14px; font-variant-numeric: tabular-nums; pointer-events: none; animation: appended-fragment .25s ease-out both; }
-.qk-piece.is-cursor path { stroke-width: 3.5; stroke-dasharray: 5 3; }
-.qk-piece.is-dragging { z-index: 150; transition: transform .2s; scale: 1.08; }
-.qk-piece.is-seated { z-index: 120; transition: left .5s cubic-bezier(.2,.9,.25,1.2), top .5s, transform .3s; }
-.qk-piece.is-q.is-seated { transform: translate(calc(-100% + 14px), -50%); }
-.qk-piece.is-k.is-seated { transform: translate(-14px, -50%); }
-.qk-piece.is-perfect path { fill: color-mix(in srgb, var(--piece) 60%, #fff 10%); filter: drop-shadow(0 0 22px var(--piece)) brightness(1.3); }
-.qk-piece.is-loose { animation: qk-wobble .5s ease-out; }
-@keyframes qk-wobble { 25% { rotate: -5deg; } 50% { rotate: 4deg; } 75% { rotate: -2deg; } }
 
 /* The chance the word was picked, inside its bubble. */
 .pump-bubble b { font-weight: 400; }

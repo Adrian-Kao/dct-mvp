@@ -102,6 +102,18 @@ export interface HandoffFixture {
   candidates: Array<{ text: string; probability: number }>;
 }
 
+/**
+ * Station 2's glowing pad: the outer ring holds words of the final answer; for each token shown in the middle,
+ * the segments it pushes toward light up (illustrative: how much that token, after attention, contributes to
+ * each answer word). The same word in two places (the two 人) can light different segments.
+ */
+export interface PulseFixture {
+  /** The ring's words, clockwise from the top: 4 to 10 words that appear in answer.tokens. */
+  ring: string[];
+  /** For each input token id: the ring words it lights, with a weight 0..1 (brightness). */
+  lights: Record<string, Array<{ word: string; weight: number }>>;
+}
+
 export interface AnswerFixture {
   id: string;
   /** Illustrative answer tokens, released one per pump. Joined they form the full answer. */
@@ -123,6 +135,7 @@ export interface ScenarioFixture {
   magnet?: MagnetFixture;
   focus?: FocusFixture;
   handoff?: HandoffFixture;
+  pulse?: PulseFixture;
   answer: AnswerFixture;
 }
 
