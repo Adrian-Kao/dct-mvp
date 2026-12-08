@@ -8,6 +8,8 @@
  * The interpreter is pure (frames in, events out) so it can be unit tested and tuned without the sensor.
  */
 
+import { BLADE_EVENT_NAME, HAND_EVENT_NAME, type SensorEvent } from "./sensorEvents";
+
 export type KinectHandState = "Unknown" | "NotTracked" | "Open" | "Closed" | "Lasso";
 /** [x, y, z, state] — metres in Kinect camera space; state 0 not tracked, 1 inferred, 2 tracked. */
 export type KinectJoint = [number, number, number, number];
@@ -58,12 +60,8 @@ export interface KinectOptions {
   tuning: typeof KINECT_TUNING;
 }
 
-export const BLADE_EVENT_NAME = "before-the-answer:blade";
-export const HAND_EVENT_NAME = "before-the-answer:hand";
-
-export type KinectEvent =
-  | { name: typeof BLADE_EVENT_NAME; detail: { phase: "start" | "move" | "end"; x: number; y: number } }
-  | { name: typeof HAND_EVENT_NAME; detail: { phase: "grab" | "move" | "open"; x: number; y: number } };
+export { BLADE_EVENT_NAME, HAND_EVENT_NAME };
+export type KinectEvent = SensorEvent;
 
 export interface KinectCursor {
   x: number;

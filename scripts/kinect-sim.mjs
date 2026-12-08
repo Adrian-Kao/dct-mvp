@@ -34,7 +34,7 @@ createServer((socket) => {
   const drop = () => { if (clients.delete(socket)) console.log("[page] disconnected"); };
   socket.on("close", drop);
   socket.on("error", drop);
-}).listen(port, "127.0.0.1", () => console.log(`Kinect simulator on ws://127.0.0.1:${port} — open the exhibition with ?kinect`));
+}).listen(port, "127.0.0.1", () => console.log(`Kinect simulator on ws://127.0.0.1:${port} — open the exhibition with ?input=kinect`));
 
 const J = (x, y, z) => [Number(x.toFixed(4)), Number(y.toFixed(4)), Number(z.toFixed(4)), 2];
 const start = Date.now();

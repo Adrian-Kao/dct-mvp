@@ -116,14 +116,14 @@ npm run preview
 | `?renderer=2d` | 強制用 2D 畫面（WebGL 不能用時也會自動切換） |
 | `?cards=off` / `?cards=on` | 關閉或強制開啟黑幕字卡（自動化測試預設是關閉的） |
 | `?voice=off` / `?voice=on` | 關閉或強制開啟語音（自動化測試預設是關閉的） |
-| `?kinect` | 接上 Kinect v2（站 1 揮刀、站 2 握拳）。接線和測試步驟見 [KINECT.md](KINECT.md) |
+| `?input=leap` / `?input=kinect` / `?input=mouse` | 用 Leap Motion 或 Kinect v2 操作站 1 揮刀、站 2 握拳（頁面上按 `I` 換裝置、`K` 除錯面板）。安裝和測試步驟見 [SENSORS.md](SENSORS.md) |
 
 ## 隱私與離線
 
 - 臉部模型放在 `public/models/face_landmarker.task`，已經包含在專案裡。
 - MediaPipe 的 WASM 檔會在 `npm run dev` / `npm run build` 之前，自動從 `node_modules` 複製到 `public/mediapipe/wasm`。所以換電腦後要先跑一次 `npm install`。
 - 掃描只保留臉部節點座標，掃描完就關鏡頭。重新開始時，節點資料會刪除。
-- `index.html` 的 CSP 設定是 `connect-src 'self'`（外加本機的 Kinect 橋接程式 `ws://127.0.0.1`），頁面只能連到本機。這也擋掉了 MediaPipe 內建送往 Google 的使用紀錄。
+- `index.html` 的 CSP 設定是 `connect-src 'self'`（外加本機的 Kinect／Leap Motion 橋接程式 `ws://127.0.0.1`），頁面只能連到本機。這也擋掉了 MediaPipe 內建送往 Google 的使用紀錄。
 
 ## 專案結構
 
@@ -144,8 +144,9 @@ src/
     stationCards.ts      黑幕字卡：語音引導字幕與系統台詞
   admin/        後台頁面、自動產生每一站、tokenizer
   audio/        語音引導播放（錄音檔或電腦語音）
-  input/        攝影機掃描、Kinect 手勢（kinect.ts）、音效
-kinect-bridge/  Kinect v2 橋接程式（C#，Windows），見 KINECT.md
+  input/        攝影機掃描、感測器手勢（kinect.ts、leap.ts、sensorEvents.ts）、音效
+kinect-bridge/  Kinect v2 橋接程式（C#，Windows），見 SENSORS.md
+leap-bridge/    Leap Motion 橋接程式（C#，Windows，Ultraleap Hyperion），見 SENSORS.md
   motion/       換場動畫
   visual/       背景粒子、WebGL 與 2D 畫面
   styles/       版面與動畫樣式
@@ -179,7 +180,7 @@ npm run test:e2e    # 瀏覽器流程測試（Playwright）
 
 ### 待決定
 - [ ] 後台要不要自動生成答案（接 Claude API，需要 API key、網路，也會有費用）；目前是手動輸入
-- [ ] 實體裝置要用什麼硬體、怎麼接到網頁（站 1、站 2 已可接 Kinect v2，見 KINECT.md；其他還是鍵盤和滑鼠）
+- [ ] 實體裝置要用什麼硬體、怎麼接到網頁（`sensor` 分支：站 1、站 2 可接 Kinect v2 和 Leap Motion 比較，見 SENSORS.md；其他還是鍵盤和滑鼠）
 - [ ] 紀念品形式（腳本暫緩）
 
 ### 互動與內容

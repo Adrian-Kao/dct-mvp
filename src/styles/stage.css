@@ -601,24 +601,26 @@
 .pump-bubble b { font-weight: 400; }
 .pump-bubble small { color: rgb(var(--signal-rgb)); font: 600 11px/1 system-ui, sans-serif; letter-spacing: .04em; font-variant-numeric: tabular-nums; }
 
-/* Kinect (?kinect): hand cursor, status line, skeleton panel (K). Never blocks the mouse. */
-.kinect-layer { position: fixed; inset: 0; pointer-events: none; z-index: 60; }
-.kinect-cursor {
+/* Sensor layer (?input=kinect|leap|mouse): hand cursor, status line, debug panel (K). Never blocks the mouse. */
+.sensor-layer { position: fixed; inset: 0; pointer-events: none; z-index: 60; }
+.sensor-cursor {
   position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%;
   border: 2px solid rgba(180, 225, 255, 0.85); box-shadow: 0 0 18px rgba(120, 190, 255, 0.45);
-  transition: background-color 120ms, border-color 120ms, width 120ms, height 120ms;
+  transition: background-color 120ms, border-color 120ms;
 }
-.kinect-cursor.is-fist { background: rgba(255, 200, 110, 0.55); border-color: rgba(255, 214, 140, 1); box-shadow: 0 0 26px rgba(255, 190, 90, 0.7); }
-.kinect-cursor.is-slashing { border-color: rgba(255, 255, 255, 1); box-shadow: 0 0 30px rgba(255, 255, 255, 0.8); }
-.kinect-status {
-  position: absolute; left: 16px; bottom: 14px; padding: 6px 12px; border-radius: 999px;
+.sensor-cursor.is-fist { background: rgba(255, 200, 110, 0.55); border-color: rgba(255, 214, 140, 1); box-shadow: 0 0 26px rgba(255, 190, 90, 0.7); }
+.sensor-cursor.is-slashing { border-color: rgba(255, 255, 255, 1); box-shadow: 0 0 30px rgba(255, 255, 255, 0.8); }
+.sensor-status {
+  position: absolute; left: 16px; bottom: 14px; display: flex; gap: 10px; align-items: baseline; padding: 6px 12px; border-radius: 999px;
   font-size: 13px; color: rgba(210, 230, 255, 0.85); background: rgba(8, 12, 22, 0.7); border: 1px solid rgba(120, 160, 220, 0.3);
 }
-.kinect-status.is-warning { color: #ffd38a; border-color: rgba(255, 200, 120, 0.5); }
-.kinect-hint { margin-left: 10px; opacity: 0.55; }
-.kinect-debug {
+.sensor-status b { color: #fff; }
+.sensor-status.is-warning { color: #ffd38a; border-color: rgba(255, 200, 120, 0.5); }
+.sensor-counts { font-variant-numeric: tabular-nums; opacity: 0.8; }
+.sensor-hint { opacity: 0.55; }
+.sensor-debug {
   position: absolute; left: 16px; bottom: 52px; width: 320px; padding: 8px; border-radius: 10px;
   background: rgba(6, 10, 18, 0.85); border: 1px solid rgba(120, 160, 220, 0.3); color: rgba(210, 230, 255, 0.8); font-size: 12px;
 }
-.kinect-debug canvas { display: block; width: 320px; height: 260px; }
-.kinect-debug p { margin: 6px 2px 0; line-height: 1.5; }
+.sensor-debug canvas { display: block; width: 320px; height: 260px; }
+.sensor-debug p { margin: 6px 2px 0; line-height: 1.5; }

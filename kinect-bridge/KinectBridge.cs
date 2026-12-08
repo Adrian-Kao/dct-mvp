@@ -70,7 +70,7 @@ class KinectBridge
         };
 
         Console.WriteLine("Before the Answer - Kinect v2 bridge");
-        Console.WriteLine("WebSocket: ws://127.0.0.1:" + port + "   (open the exhibition with ?kinect)");
+        Console.WriteLine("WebSocket: ws://127.0.0.1:" + port + "   (open the exhibition with ?input=kinect)");
         Console.WriteLine("Keep this window open. Press Enter to quit.");
         Timer report = new Timer(_ =>
         {

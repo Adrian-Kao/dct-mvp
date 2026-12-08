@@ -7,3 +7,6 @@ test-results/
 .DS_Store
 public/mediapipe/
 voice-samples/
+kinect-bridge/*.exe
+leap-bridge/*.exe
+leap-bridge/LeapC.dll
