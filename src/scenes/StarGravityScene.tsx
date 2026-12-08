@@ -1,11 +1,11 @@
 import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { useExperience } from "../app/ExperienceProvider";
-import { pairingDone, perfectFits } from "../app/experienceReducer";
+import { pairingDone } from "../app/experienceReducer";
 import { MissionCard } from "../components/MissionCard";
 import { SceneHeading } from "../components/SceneHeading";
 import { attentionHeads, tokenText } from "../data/attention";
 import {
-  bestKey, blendHue, focusSetup, IDLE_DEMO_MS, MAX_TRIES, nextCandidates, PAIR_GOAL, pairFit, parallelPulls, playableQueries, sideOrder, tokenHue, type PairResult,
+  blendHue, focusSetup, IDLE_DEMO_MS, nextCandidates, pairSimilarity, parallelPulls, SNAP_SIMILARITY, synonymOrder, synonymPairs, tokenHue,
 } from "../data/starGravity";
 import { playClank, playCrack, playNote } from "../input/sliceSounds";
 import { useVoiceLine } from "../audio/useVoiceLine";
@@ -14,73 +14,92 @@ import { SYSTEM_LINES } from "../data/stationCards";
 /**
  * Any other input (a Kinect hand tracker with fist detection, say) can drive this station by dispatching
  * `window.dispatchEvent(new CustomEvent(HAND_EVENT, { detail: { phase, x, y } }))` in screen (client) pixels:
- * "grab" = the fist closes on a piece, "move" = the piece follows the hand, "open" = let go (in the middle to pair).
- * After the pairing, "grab" presses the big button.
+ * "grab" = the fist closes on a piece, "move" = the piece follows the hand, "open" = let go (on a piece of the
+ * other side to fit them). After the pairing, "grab" presses the big button.
  */
 export const HAND_EVENT = "before-the-answer:hand";
 export interface HandDetail { phase: "grab" | "move" | "open"; x: number; y: number }
 
 interface Point { x: number; y: number }
-type Side = "q" | "k";
+/** "w" = a cut word (left, with a tab 凸) · "s" = a synonym (right, with a notch 凹). */
+type Side = "w" | "s";
 interface Drag { side: Side; id: string; at: Point }
+interface Miss { tokenId: string; synonymOf: string; similarity: number }
 
 interface Actions {
   grabAt: (point: Point) => void;
   dragTo: (point: Point) => void;
   drop: () => void;
   pressButton: () => void;
-  tryPair: (queryId: string, keyId: string) => void;
+  tryMatch: (tokenId: string, synonymOf: string) => void;
   runDemo: () => void;
 }
-const NO_ACTIONS: Actions = { grabAt: () => {}, dragTo: () => {}, drop: () => {}, pressButton: () => {}, tryPair: () => {}, runDemo: () => {} };
+const NO_ACTIONS: Actions = { grabAt: () => {}, dragTo: () => {}, drop: () => {}, pressButton: () => {}, tryMatch: () => {}, runDemo: () => {} };
 
-/** The middle of the field, where a Query and a Key meet. */
-const MEET_X = 50;
-const MEET_Y = 46;
-/** Drop zone around the middle (in % of the field width). */
-const ZONE = { left: 28, right: 72 };
-/** How close (in % of the width) the hand must be to a piece to pick it up. */
+const CENTER_X = 50;
+const BURST_Y = 46;
+const LEFT_X = 13;
+const RIGHT_X = 87;
+/** How close (in % of the width) the hand must be to a piece to pick it up, or to drop onto it. */
 const PICK_RADIUS = 7;
+const DROP_RADIUS = 11;
 const ROW_Y = 16;
 const DROP_MS = 1300;
 const BOOM_MS = 500;
-const RESULT_MS = 2200;
-const DEMO_STEP_MS = 2600;
-const EVERYONE_MS = 6500;
+const MISS_MS = 1400;
+const DEMO_STEP_MS = 2200;
+const EVERYONE_MS = 7500;
 const DRAW_MS = 1800;
 const HEAD_HUES = [190, 40, 320];
 
 const pct = (value: number) => `${Math.round(value * 100)}%`;
 const hsl = (hue: number | null, light = 66) => (hue === null ? "rgb(233, 238, 244)" : `hsl(${hue} 88% ${light}%)`);
+const rowY = (index: number, count: number) => 14 + (index * 70) / Math.max(1, count - 1);
 
-/** Query half: a body with a tab (凸) on its right. 114 × 56, the body is 0..100. */
-const Q_PATH = "M6 0 H100 V17 C116 15 116 41 100 39 V56 H6 Q0 56 0 50 V6 Q0 0 6 0 Z";
-/** Key half: a body with a notch (凹) on its left. 114 × 56, the body is 14..114. */
-const K_PATH = "M14 0 H108 Q114 0 114 6 V50 Q114 56 108 56 H14 V39 C30 41 30 15 14 17 Z";
+/** The tab (凸) outline of each shape, from (100,17) down to (100,39), in a 114 × 56 piece. */
+function tabPoints(shape: number): Array<[number, number]> {
+  const steps = (count: number, f: (t: number) => [number, number]) => Array.from({ length: count + 1 }, (_, i) => f(i / count));
+  switch (shape % 5) {
+    case 0: return steps(12, (t) => [100 + 15 * Math.sin(Math.PI * t), 17 + 22 * t]);
+    case 1: return [[100, 17], [114, 28], [100, 39]];
+    case 2: return [[100, 19], [112, 19], [112, 37], [100, 37], [100, 39]];
+    case 3: return steps(16, (t) => [100 + 12 * Math.abs(Math.sin(2 * Math.PI * t)), 17 + 22 * t]);
+    default: return [[100, 22], [113, 15], [113, 41], [100, 34], [100, 39]];
+  }
+}
+const pointList = (points: Array<[number, number]>) => points.map(([x, y]) => `L${x.toFixed(1)} ${y.toFixed(1)}`).join(" ");
+/** A cut word: a body (0..100) with the tab on its right. */
+const wordPath = (shape: number) => `M6 0 H100 V17 ${pointList(tabPoints(shape))} V56 H6 Q0 56 0 50 V6 Q0 0 6 0 Z`;
+/** A synonym: a body (14..114) with the same shape cut out of its left side. */
+const synonymPath = (shape: number) => `M14 0 H108 Q114 0 114 6 V50 Q114 56 108 56 H14 V39 ${pointList(tabPoints(shape).map(([x, y]) => [x - 86, y] as [number, number]).reverse())} L14 17 Z`;
 
 /**
  * Station 2 · Vectorize × Attention · 星團引力.
- * The tokens cut at station 1 fall into the middle and explode. Each splits into a Query half (凸, what it looks
- * for) flying left and a Key half (凹, what it offers) flying right, both coloured by the token's (illustrative)
- * embedding. The visitor drags one Query and one Key to the middle: how snugly they fit is the attention weight
- * (Q·K after softmax). A best fit sends the Key's Value into the Query as light; the stars never merge. After
- * three perfect fits: every Query meets every Key at once, under several heads in parallel; and from the last
+ * The tokens cut at station 1 fall into the middle and explode into puzzle pieces: the tokens fly to the left
+ * (each with a tab, 凸), their synonyms, the nearest words in the (illustrative) embedding space, to the right
+ * (each with the matching notch, 凹). Colour is the vector: close meanings, close colours. The visitor drags a
+ * token onto its synonym; similar enough, they snap together in the middle. Then, back in the sentence, every
+ * token looks at every token at once under several heads (the second 人 reads as 被想念的人), and from the last
  * token the next token comes out as a probability over candidates, handed to station 3.
  */
 export function StarGravityScene() {
   const { state, dispatch, scenario } = useExperience();
   const gravity = state.gravity;
-  const { phase, pairs } = gravity;
+  const { phase, matched } = gravity;
   const ready = state.scenePhase === "ready" && state.scene === "vector";
   const reduced = state.settings.reducedMotion;
   const tokens = scenario.inputTokens;
-  const order = useMemo(() => sideOrder(scenario), [scenario]);
+  const pairs = useMemo(() => synonymPairs(scenario), [scenario]);
+  const leftOrder = useMemo(() => pairs.map((pair) => pair.tokenId), [pairs]);
+  const rightOrder = useMemo(() => synonymOrder(scenario), [scenario]);
   const setup = useMemo(() => focusSetup(scenario), [scenario]);
-  const queries = useMemo(() => playableQueries(scenario), [scenario]);
   const hueOf = useMemo(() => {
     const map = new Map(tokens.map((token) => [token.id, tokenHue(scenario, token.id)]));
     return (id: string) => map.get(id) ?? 200;
   }, [scenario, tokens]);
+  const pairOf = (id: string) => pairs.find((pair) => pair.tokenId === id)!;
+  /** A synonym's colour: its token's hue, nudged by how far apart they are. */
+  const synonymHue = (id: string) => (hueOf(id) + Math.round((1 - pairOf(id).similarity) * 25)) % 360;
   const text = (id: string) => tokenText(scenario, id);
 
   const fieldRef = useRef<HTMLDivElement>(null);
@@ -89,20 +108,22 @@ export function StarGravityScene() {
 
   const [boom, setBoom] = useState(false);
   const [scattered, setScattered] = useState(false);
-  const [seatQ, setSeatQ] = useState<string | null>(null);
-  const [seatK, setSeatK] = useState<string | null>(null);
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
-  const [result, setResult] = useState<PairResult | null>(null);
+  const [miss, setMiss] = useState<Miss | null>(null);
+  const [lastHit, setLastHit] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-  const [cursorQ, setCursorQ] = useState(0);
-  const [cursorK, setCursorK] = useState(1);
+  const [cursorW, setCursorW] = useState(0);
+  const [cursorS, setCursorS] = useState(0);
   const [demo, setDemo] = useState(false);
   const [drawn, setDrawn] = useState(false);
 
-  const found = perfectFits(pairs);
-  const done = pairingDone(pairs);
+  const done = pairingDone(scenario, matched);
   const finished = phase === "predicted" && drawn;
+  const openWords = leftOrder.filter((id) => !matched.includes(id));
+  const openSynonyms = rightOrder.filter((id) => !matched.includes(id));
+  const cursorWord = openWords.length ? openWords[cursorW % openWords.length] : null;
+  const cursorSynonym = openSynonyms.length ? openSynonyms[cursorS % openSynonyms.length] : null;
 
   const fieldRect = () => fieldRef.current?.getBoundingClientRect() ?? null;
   const toField = (cx: number, cy: number): Point | null => {
@@ -110,20 +131,13 @@ export function StarGravityScene() {
     return rect && rect.width > 0 ? { x: ((cx - rect.left) / rect.width) * 100, y: ((cy - rect.top) / rect.height) * 100 } : null;
   };
 
-  /** Where each half rests after the explosion: Queries on the left, Keys on the right, ordered by the embedding. */
-  const home = (side: Side, id: string): Point => {
-    const index = order.indexOf(id);
-    const y = 11 + (index * 78) / Math.max(1, order.length - 1);
-    const wobble = ((index % 2) * 2 - 1) * 2.5;
-    return side === "q" ? { x: 11 + wobble, y } : { x: 89 - wobble, y };
-  };
-  const meetGap = result ? 0.4 + (1 - result.relative) * 6 : 1.2;
+  /** Where a piece is: being dragged, fitted in the middle, at home on its side, or still at the burst. */
   const piecePoint = (side: Side, id: string): Point => {
     if (drag && drag.side === side && drag.id === id) return drag.at;
-    if (side === "q" && seatQ === id) return { x: MEET_X - meetGap, y: MEET_Y };
-    if (side === "k" && seatK === id) return { x: MEET_X + meetGap, y: MEET_Y };
-    if (phase === "fall" || !scattered) return { x: MEET_X, y: MEET_Y };
-    return home(side, id);
+    const slot = matched.indexOf(id);
+    if (slot >= 0) return { x: CENTER_X, y: rowY(slot, pairs.length) };
+    if (phase === "fall" || !scattered) return { x: CENTER_X, y: BURST_Y };
+    return side === "w" ? { x: LEFT_X, y: rowY(leftOrder.indexOf(id), pairs.length) } : { x: RIGHT_X, y: rowY(rightOrder.indexOf(id), pairs.length) };
   };
 
   /* ---------- Fall and explode ---------- */
@@ -135,68 +149,56 @@ export function StarGravityScene() {
     return () => { window.clearTimeout(hit); window.clearTimeout(split); };
   }, [dispatch, phase, ready, reduced]);
 
-  // The halves fly out from the middle one frame after they appear there.
+  // The pieces fly out from the middle one frame after they appear there.
   useEffect(() => {
     if (phase !== "pair" || scattered) return;
     const timer = window.setTimeout(() => setScattered(true), 40);
     return () => window.clearTimeout(timer);
   }, [phase, scattered]);
 
-  /* ---------- Pairing ---------- */
+  /* ---------- Fitting a word to a synonym ---------- */
 
-  const tryPair = (queryId: string, keyId: string) => {
-    if (!ready || phase !== "pair" || done || result) return;
-    if (queryId === keyId) {
-      setMessage(`同一個字的 Q 和 K 不用配，換另一個字的 Key 試試。`);
-      setSeatK(null);
-      return;
-    }
-    const pair = pairFit(scenario, queryId, keyId);
-    setSeatQ(queryId);
-    setSeatK(keyId);
-    setResult(pair);
-    setMessage(null);
-    if (pair.best) playNote(found.length + 2); else playClank();
-    dispatch({ type: "GRAVITY_PAIR", scenario, queryId, keyId });
-  };
-
-  // The pair shows its fit for a moment, then both halves fly home.
-  useEffect(() => {
-    if (!result) return;
-    const timer = window.setTimeout(() => { setResult(null); setSeatQ(null); setSeatK(null); }, reduced ? 500 : RESULT_MS);
-    return () => window.clearTimeout(timer);
-  }, [reduced, result]);
-
-  const seat = (side: Side, id: string) => {
-    if (side === "q") {
-      setSeatQ(id);
-      if (seatK) tryPair(id, seatK);
+  const tryMatch = (tokenId: string, synonymOf: string) => {
+    if (!ready || phase !== "pair" || matched.includes(tokenId) || matched.includes(synonymOf)) return;
+    const similarity = pairSimilarity(scenario, tokenId, synonymOf);
+    if (similarity >= SNAP_SIMILARITY) {
+      setMiss(null);
+      setLastHit(tokenId);
+      setMessage(null);
+      playNote(matched.length + 2);
     } else {
-      setSeatK(id);
-      if (seatQ) tryPair(seatQ, id);
+      setMiss({ tokenId, synonymOf, similarity });
+      setLastHit(null);
+      playClank();
     }
+    dispatch({ type: "GRAVITY_MATCH", scenario, tokenId, synonymOf });
   };
 
-  const pieceAt = (point: Point): { side: Side; id: string } | null => {
+  useEffect(() => {
+    if (!miss) return;
+    const timer = window.setTimeout(() => setMiss(null), reduced ? 500 : MISS_MS);
+    return () => window.clearTimeout(timer);
+  }, [miss, reduced]);
+
+  const pieceAt = (point: Point, sides: Side[], radius: number): { side: Side; id: string } | null => {
     const rect = fieldRect();
     const aspect = rect && rect.width > 0 ? rect.height / rect.width : 0.6;
     let best: { side: Side; id: string; d: number } | null = null;
-    for (const side of ["q", "k"] as const) {
-      for (const id of order) {
+    for (const side of sides) {
+      for (const id of side === "w" ? openWords : openSynonyms) {
+        if (drag && drag.side === side && drag.id === id) continue;
         const at = piecePoint(side, id);
         const d = Math.hypot(point.x - at.x, (point.y - at.y) * aspect);
-        if (d < PICK_RADIUS && (!best || d < best.d)) best = { side, id, d };
+        if (d < radius && (!best || d < best.d)) best = { side, id, d };
       }
     }
     return best ? { side: best.side, id: best.id } : null;
   };
 
   const grabAt = (point: Point) => {
-    if (!ready || phase !== "pair" || result || done) return;
-    const piece = pieceAt(point);
+    if (!ready || phase !== "pair") return;
+    const piece = pieceAt(point, ["w", "s"], PICK_RADIUS);
     if (!piece) return;
-    if (piece.side === "q" && seatQ === piece.id) setSeatQ(null);
-    if (piece.side === "k" && seatK === piece.id) setSeatK(null);
     const next = { ...piece, at: point };
     dragRef.current = next;
     setDrag(next);
@@ -214,7 +216,10 @@ export function StarGravityScene() {
     if (!current) return;
     dragRef.current = null;
     setDrag(null);
-    if (current.at.x > ZONE.left && current.at.x < ZONE.right) seat(current.side, current.id);
+    const target = pieceAt(current.at, [current.side === "w" ? "s" : "w"], DROP_RADIUS);
+    if (!target) return;
+    if (current.side === "w") tryMatch(current.id, target.id);
+    else tryMatch(target.id, current.id);
   };
 
   /* ---------- The reveal ---------- */
@@ -222,8 +227,8 @@ export function StarGravityScene() {
   const pressButton = () => {
     if (!ready) return;
     if (phase === "pair") {
-      if (!done) { setMessage(`再找 ${PAIR_GOAL - found.length} 組完美契合，才能看全部的配對。`); return; }
-      dispatch({ type: "GRAVITY_ALL_QUERY" });
+      if (!done) { setMessage(`還有 ${openWords.length} 個字沒找到同義詞。`); return; }
+      dispatch({ type: "GRAVITY_ALL_QUERY", scenario });
     } else if (phase === "everyone") dispatch({ type: "GRAVITY_PREDICT", scenario });
   };
 
@@ -242,24 +247,23 @@ export function StarGravityScene() {
   /* ---------- Idle demo ---------- */
 
   const runDemo = () => {
-    if (ready && phase === "pair" && !done) setDemo(true);
+    if (ready && phase === "pair") setDemo(true);
   };
 
-  // The demo pairs each not-yet-found query with its best key, then opens the reveal.
+  // The demo fits each open word to its synonym, then opens the reveal.
   useEffect(() => {
     if (!demo) return;
     const timer = window.setInterval(() => {
-      if (result) return;
       if (done) {
         setDemo(false);
         actionsRef.current.pressButton();
         return;
       }
-      const next = [setup.targetId, ...queries].find((id) => !found.some((pair) => pair.queryId === id));
-      if (next) actionsRef.current.tryPair(next, bestKey(scenario, next));
+      const next = leftOrder.find((id) => !matched.includes(id));
+      if (next) actionsRef.current.tryMatch(next, next);
     }, reduced ? 700 : DEMO_STEP_MS);
     return () => window.clearInterval(timer);
-  }, [demo, done, found, queries, reduced, result, scenario, setup.targetId]);
+  }, [demo, done, leftOrder, matched, reduced]);
 
   useEffect(() => {
     if (!ready || phase !== "pair") return;
@@ -278,7 +282,7 @@ export function StarGravityScene() {
     setDemo(false);
   };
 
-  useEffect(() => { actionsRef.current = { grabAt, dragTo, drop, pressButton, tryPair, runDemo }; });
+  useEffect(() => { actionsRef.current = { grabAt, dragTo, drop, pressButton, tryMatch, runDemo }; });
   const toFieldRef = useRef(toField);
   useEffect(() => { toFieldRef.current = toField; });
   const touchedRef = useRef(touched);
@@ -303,9 +307,9 @@ export function StarGravityScene() {
     return () => window.removeEventListener(HAND_EVENT, handle);
   }, []);
 
-  // Keyboard: ↑ ↓ choose a Query, ← → choose a Key, Space pairs them, Enter is the big button.
-  const cursorRef = useRef({ q: cursorQ, k: cursorK });
-  useEffect(() => { cursorRef.current = { q: cursorQ, k: cursorK }; }, [cursorK, cursorQ]);
+  // Keyboard: ↑ ↓ choose a word, ← → choose a synonym, Space fits them, Enter is the big button.
+  const cursorRef = useRef({ word: cursorWord, synonym: cursorSynonym });
+  useEffect(() => { cursorRef.current = { word: cursorWord, synonym: cursorSynonym }; }, [cursorSynonym, cursorWord]);
   useEffect(() => {
     if (!ready) return;
     const keys = [" ", "Enter", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"];
@@ -317,17 +321,20 @@ export function StarGravityScene() {
       event.preventDefault();
       if (event.repeat) return;
       touchedRef.current();
-      const count = order.length;
+      const count = Math.max(1, pairs.length);
       if (event.key === "Enter") actionsRef.current.pressButton();
-      else if (event.key === "ArrowUp") setCursorQ((value) => (value - 1 + count) % count);
-      else if (event.key === "ArrowDown") setCursorQ((value) => (value + 1) % count);
-      else if (event.key === "ArrowLeft") setCursorK((value) => (value - 1 + count) % count);
-      else if (event.key === "ArrowRight") setCursorK((value) => (value + 1) % count);
-      else if (event.key === " " && phaseRef.current === "pair") actionsRef.current.tryPair(order[cursorRef.current.q], order[cursorRef.current.k]);
+      else if (event.key === "ArrowUp") setCursorW((value) => (value - 1 + count) % count);
+      else if (event.key === "ArrowDown") setCursorW((value) => (value + 1) % count);
+      else if (event.key === "ArrowLeft") setCursorS((value) => (value - 1 + count) % count);
+      else if (event.key === "ArrowRight") setCursorS((value) => (value + 1) % count);
+      else if (event.key === " " && phaseRef.current === "pair") {
+        const { word, synonym } = cursorRef.current;
+        if (word && synonym) actionsRef.current.tryMatch(word, synonym);
+      }
     };
     window.addEventListener("keydown", down);
     return () => window.removeEventListener("keydown", down);
-  }, [order, ready]);
+  }, [pairs.length, ready]);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLDivElement>) => {
     touched();
@@ -362,56 +369,58 @@ export function StarGravityScene() {
     const spread = Math.min(70, candidates.length * 13);
     return { x: 50 - spread / 2 + (index * spread) / Math.max(1, candidates.length - 1), y: 66 + Math.abs(index - (candidates.length - 1) / 2) * 2.2 };
   };
-  /** The Query halves that already found their best Key glow. */
-  const solved = (id: string) => found.some((pair) => pair.queryId === id);
 
-  useVoiceLine(found.length > 0, [SYSTEM_LINES.vectorFirstBeam]);
+  useVoiceLine(matched.length > 0, [SYSTEM_LINES.vectorFirstBeam]);
   useVoiceLine(phase === "everyone", SYSTEM_LINES.vectorAttention);
   useVoiceLine(finished, [SYSTEM_LINES.vectorMerged]);
-  const systemLine = finished ? SYSTEM_LINES.vectorMerged.text : found.length > 0 && phase === "pair" ? SYSTEM_LINES.vectorFirstBeam.text : null;
+  const systemLine = finished ? SYSTEM_LINES.vectorMerged.text : matched.length > 0 && phase === "pair" ? SYSTEM_LINES.vectorFirstBeam.text : null;
 
-  const buttonLabel = phase === "pair" || phase === "fall" ? "看全部的配對" : phase === "everyone" ? "預測下一個字" : "完成";
+  const buttonLabel = phase === "pair" || phase === "fall" ? "回到句子裡" : phase === "everyone" ? "預測下一個字" : "完成";
   const buttonOn = ready && ((phase === "pair" && done) || phase === "everyone");
-  const prompt = phase === "pair" && done && !result ? "按下按鈕，看全部的配對" : null;
-  const resultLine = result
-    ? `「${text(result.queryId)}」的 Q 碰上「${text(result.keyId)}」的 K：契合度 ${pct(result.fit)}。${result.best ? "完美契合！這是它最在意的字，「" + text(result.keyId) + "」的資訊（Value）流進了「" + text(result.queryId) + "」。" : result.relative > 0.6 ? "還不錯，但還有更契合的 Key。" : "卡不太進去，這兩個字在這句話裡不太互相注意。"}`
-    : null;
+  const prompt = phase === "pair" && done ? "全部拼好了。按下按鈕，回到句子裡" : null;
+  const sim = (value: number) => value.toFixed(2);
   const hint = (() => {
     if (message) return message;
-    if (phase === "fall") return boom ? "撞上了！每個字炸成兩半……" : "切好的字掉進星空……";
+    if (phase === "fall") return boom ? "撞上了！字炸成了拼圖……" : "切好的字掉進星空……";
     if (phase === "pair") {
-      if (resultLine) return resultLine;
-      if (demo) return "示範中：幫每個 Query 找到最契合的 Key。";
-      if (done) return found.length >= PAIR_GOAL ? `找到 ${found.length} 組完美契合。` : `試了 ${pairs.length} 次，先看看 AI 怎麼配。`;
-      return `每個字炸成兩半：左邊是 Query（凸，它在找什麼），右邊是 Key（凹，它能給什麼）。各拉一塊到中間，看卡得多緊（滑鼠拖曳，或 ↑ ↓ 選 Q、← → 選 K、Space 配對）。完美契合 ${found.length} / ${PAIR_GOAL}。`;
+      if (miss) return `「${text(miss.tokenId)}」和「${pairOf(miss.synonymOf).synonym}」離得很遠（相似度 ${sim(miss.similarity)}），拼不起來。再找找看。`;
+      if (lastHit && !done) return `「${text(lastHit)}」和「${pairOf(lastHit).synonym}」在向量空間裡靠得很近（相似度 ${sim(pairOf(lastHit).similarity)}），拼起來了！`;
+      if (demo) return "示範中：把每個字拼到它的同義詞上。";
+      if (done) return "每一組都是兩個靠得很近的點：意思近，數字就近。";
+      return `把左邊的字拖到右邊意思相近的字上（形狀和顏色是提示）。拼好 ${matched.length} / ${pairs.length}。鍵盤：↑ ↓ 選字、← → 選同義詞、Space 拼。`;
     }
-    if (phase === "everyone") return "其實每個 Query 都在同一瞬間跟所有 Key 配對，算出每個字該注意誰；還有好幾組注意力頭同時在算（例如：一組偏結構、一組偏情緒），結果疊在一起。真實模型會把這件事重複幾十層。";
+    if (phase === "everyone") return `同義詞只看字本身。回到句子裡，每個字都同時在看所有的字：第二個「${text(setup.targetId)}」看了「${text(focusTop())}」，讀成「${gravity.reading}」。好幾組注意力頭同時在算（例如一組偏結構、一組偏情緒），結果疊在一起；真實模型會重複幾十層。`;
     return drawn
       ? `從最後一個 token「${text(lastId)}」算出下一個字的機率，抽中了「${picked}」。它是答案的第一個字，帶去站 3。`
       : `從最後一個 token「${text(lastId)}」出發：模型算出的不是一個字，而是一整排候選字的機率……`;
   })();
+  function focusTop() {
+    return Object.entries(setup.model).sort((a, b) => b[1] - a[1])[0]?.[0] ?? setup.targetId;
+  }
 
   const renderPiece = (side: Side, id: string) => {
+    const pair = pairOf(id);
     const at = piecePoint(side, id);
-    const seated = (side === "q" ? seatQ : seatK) === id && !(drag && drag.side === side && drag.id === id);
+    const fitted = matched.includes(id);
     const dragging = drag?.side === side && drag.id === id;
-    const cursor = phase === "pair" && (side === "q" ? order[cursorQ] : order[cursorK]) === id;
-    const fit = seated && result ? (result.best ? " is-perfect" : " is-loose") : "";
+    const cursor = phase === "pair" && !fitted && (side === "w" ? cursorWord : cursorSynonym) === id;
+    const missed = miss && (side === "w" ? miss.tokenId : miss.synonymOf) === id;
+    const hue = side === "w" ? hueOf(id) : synonymHue(id);
+    const label = side === "w" ? `${pair.text}（切出來的字）` : `${pair.synonym}（同義詞）`;
     return (
       <span
         key={`${side}-${id}`}
         role="img"
-        className={`qk-piece is-${side}${seated ? " is-seated" : ""}${dragging ? " is-dragging" : ""}${cursor ? " is-cursor" : ""}${side === "q" && solved(id) ? " is-solved" : ""}${fit}`}
-        style={{ left: `${at.x}%`, top: `${at.y}%`, ["--hue" as string]: hueOf(id), ["--piece" as string]: hsl(hueOf(id)) }}
-        aria-label={`${text(id)} 的 ${side === "q" ? "Query（凸）" : "Key（凹）"}${side === "q" && solved(id) ? "（已找到最契合的 Key）" : ""}`}
+        className={`qk-piece is-${side === "w" ? "q" : "k"}${fitted ? " is-seated is-perfect" : ""}${dragging ? " is-dragging" : ""}${cursor ? " is-cursor" : ""}${missed ? " is-loose" : ""}${fitted && lastHit === id ? " is-new" : ""}`}
+        style={{ left: `${at.x}%`, top: `${at.y}%`, ["--hue" as string]: hue, ["--piece" as string]: hsl(hue) }}
+        aria-label={`${label}${fitted ? "，已拼好" : ""}`}
         data-transition-item="true"
         data-transition-id={`gravity-${side}-${id}`}
         data-transition-role="discarded"
         data-transition-source="dom"
       >
-        <svg viewBox="0 0 114 56" aria-hidden="true"><path d={side === "q" ? Q_PATH : K_PATH} /></svg>
-        <strong>{text(id)}</strong>
-        <small>{side === "q" ? "Q" : "K"}</small>
+        <svg viewBox="0 0 114 56" aria-hidden="true"><path d={side === "w" ? wordPath(pair.shape) : synonymPath(pair.shape)} /></svg>
+        <strong>{side === "w" ? pair.text : pair.synonym}</strong>
       </span>
     );
   };
@@ -420,24 +429,23 @@ export function StarGravityScene() {
     <div
       className="scene-shell gravity-shell"
       data-gravity-phase={phase}
-      data-gravity-pairs={pairs.map((pair) => `${pair.queryId}>${pair.keyId}`).join(",")}
-      data-gravity-perfect={found.length}
+      data-gravity-matched={matched.join(",")}
+      data-gravity-tries={gravity.tries}
       data-gravity-reading={gravity.reading}
       data-gravity-picked={gravity.picked}
       data-gravity-done={finished}
     >
-      <SceneHeading eyebrow="站 2 · VECTORIZE × ATTENTION 星團引力" title={inRow ? "每個字，同時在找每個字。" : "把兩半拼起來。"} />
+      <SceneHeading eyebrow="站 2 · VECTORIZE × ATTENTION 星團引力" title={inRow ? "回到句子裡，每個字都在看每個字。" : "把意思相近的字拼起來。"} />
       <MissionCard
         station="站 2 · 星團引力"
-        task={<>每個字炸成兩半：<b>Query（凸）</b>在左、<b>Key（凹）</b>在右。拉到中間配對，找出卡得最緊的組合。</>}
+        task={<>左邊是剛切出來的字，右邊是它們的<b>同義詞</b>。把每個字拖到意思相近的字上，拼起來。</>}
         steps={[
-          { text: "看切好的字掉進來、炸成兩半", done: phase !== "fall" },
-          { text: "各拉一塊 Q 和 K 到中間配對", keys: ["拖曳", "↑ ↓", "← →", "Space"], done: pairs.length > 0 },
-          { text: `找出完美契合（${Math.min(found.length, PAIR_GOAL)} / ${PAIR_GOAL}）`, done: done },
-          { text: "按下按鈕，看全部的配對", keys: ["Enter"], done: inRow },
+          { text: "看切好的字掉進來、炸成拼圖", done: phase !== "fall" },
+          { text: `把每個字拼到它的同義詞上（${matched.length} / ${pairs.length}）`, keys: ["拖曳", "↑ ↓", "← →", "Space"], done: done },
+          { text: "按下按鈕，回到句子裡看注意力", keys: ["Enter"], done: inRow },
           { text: "看下一個字從候選機率裡被抽出來", done: finished },
         ]}
-        learned="顏色是每個字的向量：意思越像，顏色越接近（示意）。注意力是每個字拿自己的 Query 去比對所有字的 Key，越契合就吸收越多對方的資訊（Value），字和字不會合併。AI 不懂意思，它的配法來自它讀過的大量文字。"
+        learned="每個字在 AI 裡是一串數字（向量），也就是空間裡的一個點；意思越近，點靠得越近（顏色是示意）。回到句子裡，每個字還會同時看所有的字（注意力），意思跟著改變。AI 不懂意思，這些距離和注意力都來自它讀過的大量文字。"
         showLearned={finished}
       />
 
@@ -462,24 +470,15 @@ export function StarGravityScene() {
 
         {phase === "pair" && (
           <>
-            <p className="qk-side is-q" aria-hidden="true">Query · 它在找什麼</p>
-            <p className="qk-side is-k" aria-hidden="true">Key · 它能給什麼</p>
-            <div className={`qk-socket${drag ? " is-open" : ""}`} style={{ left: `${MEET_X}%`, top: `${MEET_Y}%` }} aria-hidden="true" />
-            {order.map((id) => renderPiece("q", id))}
-            {order.map((id) => renderPiece("k", id))}
-            {result && (
-              <div className={`qk-result${result.best ? " is-perfect" : ""}`} role="status" style={{ ["--piece" as string]: hsl(hueOf(result.keyId)) }}>
-                <b>{pct(result.fit)}</b>
-                <span>{result.best ? "完美契合" : result.relative > 0.6 ? "差一點" : "卡不進去"}</span>
-                {result.best && result.queryId === setup.targetId && gravity.reading && <em>「{text(result.queryId)}」讀成：{gravity.reading}</em>}
-              </div>
-            )}
-            {pairs.length > 0 && (
-              <ol className="qk-found" aria-label="配過的組合">
-                {pairs.slice(-MAX_TRIES).map((pair, index) => (
-                  <li key={index} className={pair.best ? "is-perfect" : ""}>{text(pair.queryId)} ← {text(pair.keyId)} <small>{pct(pair.fit)}</small></li>
-                ))}
-              </ol>
+            <p className="qk-side is-q" aria-hidden="true">切出來的字</p>
+            <p className="qk-side is-k" aria-hidden="true">同義詞</p>
+            {leftOrder.map((id) => renderPiece("w", id))}
+            {rightOrder.map((id) => renderPiece("s", id))}
+            {matched.map((id, slot) => (
+              <span key={`sim-${id}`} className="qk-sim" style={{ top: `${rowY(slot, pairs.length)}%` }} aria-hidden="true">相似度 {sim(pairOf(id).similarity)}</span>
+            ))}
+            {miss && (
+              <span className="qk-miss" role="status" style={{ left: `${piecePoint("s", miss.synonymOf).x}%`, top: `${piecePoint("s", miss.synonymOf).y}%` }}>✕ {sim(miss.similarity)}</span>
             )}
           </>
         )}
@@ -514,6 +513,7 @@ export function StarGravityScene() {
                 <i aria-hidden="true" />
                 <strong>{text(id)}</strong>
                 {phase === "predicted" && id === lastId && <small>最後一個 token</small>}
+                {phase === "everyone" && id === setup.targetId && gravity.reading && <small className="focus-reading">讀成：{gravity.reading}</small>}
               </span>
             ))}
             {phase === "everyone" && (

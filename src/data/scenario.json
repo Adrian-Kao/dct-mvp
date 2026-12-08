@@ -1438,6 +1438,10 @@
         "galaxy": "疑問星系",
         "neighbors": [
           {
+            "text": "為何",
+            "similarity": 0.92
+          },
+          {
             "text": "原因",
             "similarity": 0.84
           },

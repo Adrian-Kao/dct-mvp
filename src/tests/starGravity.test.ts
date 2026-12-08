@@ -1,27 +1,39 @@
 import { describe, expect, it } from "vitest";
 import rawScenario from "../data/scenario.json";
 import { validateScenario } from "../data/validateScenario";
-import { bestKey, focusSetup, nextCandidates, pairFit, parallelPulls, playableQueries, readEnergy, sideOrder, tokenHue } from "../data/starGravity";
+import { bestKey, focusSetup, nextCandidates, pairSimilarity, parallelPulls, readEnergy, SNAP_SIMILARITY, synonymOrder, synonymPairs, tokenHue } from "../data/starGravity";
 import type { ScenarioFixture } from "../data/scenarioTypes";
 
 const scenario = validateScenario(rawScenario);
 
-describe("星團引力: Query (凸) meets Key (凹)", () => {
+describe("星團引力: tokens and their synonyms", () => {
   it("colours tokens by their embedding: the two 人 share a colour", () => {
     expect(tokenHue(scenario, "t02")).toBe(tokenHue(scenario, "t06"));
     expect(tokenHue(scenario, "t04")).not.toBe(tokenHue(scenario, "t02"));
-    expect(sideOrder(scenario)).toHaveLength(scenario.inputTokens.length);
   });
 
-  it("measures a fit as the query's attention weight on that key", () => {
-    const best = pairFit(scenario, "t06", "t04");
-    expect(best).toMatchObject({ best: true, relative: 1 });
-    expect(best.fit).toBeCloseTo(0.32 / 0.86, 2);
-    const weak = pairFit(scenario, "t06", "t07");
-    expect(weak.best).toBe(false);
-    expect(weak.relative).toBeLessThan(0.2);
-    expect(bestKey(scenario, "t05")).toBe("t06");
-    expect(playableQueries(scenario)).not.toContain("t07");
+  it("pairs each content token (each text once) with its closest neighbour", () => {
+    const pairs = synonymPairs(scenario);
+    expect(pairs.map((pair) => `${pair.text}=${pair.synonym}`)).toEqual(["為什麼=為何", "人=人類", "會=能夠", "想念=思念", "一個=某個"]);
+    expect(new Set(pairs.map((pair) => pair.shape)).size).toBe(5);
+    const order = synonymOrder(scenario);
+    expect([...order].sort()).toEqual(pairs.map((pair) => pair.tokenId).sort());
+    expect(order.every((id, index) => pairs[index].tokenId !== id)).toBe(true); // shuffled: none level with its token
+  });
+
+  it("snaps only a token and its own synonym", () => {
+    expect(pairSimilarity(scenario, "t04", "t04")).toBeCloseTo(0.91);
+    for (const a of ["t01", "t02", "t03", "t04", "t05"]) {
+      for (const b of ["t01", "t02", "t03", "t04", "t05"]) {
+        expect(pairSimilarity(scenario, a, b) >= SNAP_SIMILARITY).toBe(a === b);
+      }
+    }
+    expect(bestKey(scenario, "t06")).toBe("t04");
+  });
+
+  it("falls back to common synonyms without hand-written neighbours", () => {
+    const plain = { ...scenario, magnet: undefined } as ScenarioFixture;
+    expect(synonymPairs(plain).map((pair) => pair.synonym)).toEqual(["為何", "人類", "能夠", "思念", "某個"]);
   });
 
   it("reads the target by the key it fits best", () => {

@@ -1,5 +1,5 @@
 import { buildDefaultAvatar, type Avatar } from "../data/avatar";
-import { bestKey, focusSetup, MAX_TRIES, PAIR_GOAL, pairFit, playableQueries, readEnergy, type PairResult } from "../data/starGravity";
+import { bestKey, focusSetup, readEnergy, SNAP_SIMILARITY, pairSimilarity, synonymPairs } from "../data/starGravity";
 import { questionProblem } from "../data/questionChain";
 import type { ScenarioFixture } from "../data/scenarioTypes";
 import type { TransitionMode, TransitionVisualPhase } from "../motion/transitionTypes";
@@ -20,16 +20,18 @@ export interface ExperienceState {
   /** Station 0: the visitor's virtual image. Node coordinates only, cleared on every reset. */
   avatar: Avatar | null;
   /**
-   * Station 2 (Vectorize × Attention) · 星團引力: the cut tokens fall and explode into Query halves (left) and
-   * Key halves (right); the visitor drags one of each to the middle to see how well they fit (the attention
-   * weight). After enough perfect fits, every pair is revealed at once and the next token is drawn.
+   * Station 2 (Vectorize × Attention) · 星團引力: the cut tokens fall and explode into puzzle pieces, tokens on
+   * the left and their synonyms (nearest vectors) on the right; the visitor fits each token to its synonym.
+   * Then the sentence's attention is revealed (every token looks at every token at once) and the next token drawn.
    */
   gravity: {
-    /** fall: tokens dropping and exploding · pair: matching halves · everyone: every Q with every K · predicted: next token drawn. */
+    /** fall: tokens dropping and exploding · pair: fitting tokens to synonyms · everyone: attention in the sentence · predicted: next token drawn. */
     phase: "fall" | "pair" | "everyone" | "predicted";
-    /** Every pair tried, first try first. */
-    pairs: PairResult[];
-    /** What the target token reads as after its best fit, e.g. 被想念的人. Empty until then. */
+    /** Tokens already fitted to their synonym, in the order found. */
+    matched: string[];
+    /** Every try, right or wrong. */
+    tries: number;
+    /** What the target token reads as in the sentence, e.g. 被想念的人. Empty until the attention reveal. */
     reading: string;
     /** The next token drawn from the candidates (the answer's first token). Empty until then. */
     picked: string;
@@ -75,8 +77,8 @@ export type GuardMeta = { runId: number; sceneInstanceId: number };
 export type ExperienceAction =
   | { type: "AVATAR_SET"; avatar: Avatar }
   | { type: "GRAVITY_EXPLODED" }
-  | { type: "GRAVITY_PAIR"; scenario: ScenarioFixture; queryId: string; keyId: string }
-  | { type: "GRAVITY_ALL_QUERY" }
+  | { type: "GRAVITY_MATCH"; scenario: ScenarioFixture; tokenId: string; synonymOf: string }
+  | { type: "GRAVITY_ALL_QUERY"; scenario: ScenarioFixture }
   | { type: "GRAVITY_PREDICT"; scenario: ScenarioFixture }
   | { type: "OUTPUT_SET_QUESTION"; text: string; via: "typed" | "card" }
   | { type: "OUTPUT_MARBLE_IN" }
@@ -110,31 +112,24 @@ function introCard(scene: SceneId): StationCardState | null {
 }
 
 function emptyGravity(source: InputSource = "user"): ExperienceState["gravity"] {
-  return { phase: "fall", pairs: [], reading: "", picked: "", source };
+  return { phase: "fall", matched: [], tries: 0, reading: "", picked: "", source };
 }
 
-/** Perfect fits found so far, one per query. */
-export function perfectFits(pairs: PairResult[]): PairResult[] {
-  return pairs.filter((pair, index) => pair.best && pairs.findIndex((other) => other.best && other.queryId === pair.queryId) === index);
+/** Every token found its synonym. */
+export function pairingDone(scenario: ScenarioFixture, matched: string[]): boolean {
+  return synonymPairs(scenario).every((pair) => matched.includes(pair.tokenId));
 }
 
-/** The reveal opens after enough perfect fits, or after enough tries. */
-export function pairingDone(pairs: PairResult[]): boolean {
-  return perfectFits(pairs).length >= PAIR_GOAL || pairs.length >= MAX_TRIES;
-}
-
-/** What the target token reads as when paired with its key. */
-function readingFor(scenario: ScenarioFixture, pair: PairResult): string {
+/** What the target token reads as in the sentence: by the token it pays most attention to. */
+function readingFor(scenario: ScenarioFixture): string {
   const setup = focusSetup(scenario);
-  return pair.queryId === setup.targetId ? readEnergy(setup, { [pair.keyId]: 1 }) : "";
+  return readEnergy(setup, { [bestKey(scenario, setup.targetId)]: 1 });
 }
 
-/** Presenter jumps past station 2: the best key for the first few queries, the next token drawn. */
+/** Presenter jumps past station 2: every pair fitted, the next token drawn. */
 function completeGravity(scenario: ScenarioFixture, source: InputSource): ExperienceState["gravity"] {
-  const { targetId } = focusSetup(scenario);
-  const queries = [targetId, ...playableQueries(scenario).filter((id) => id !== targetId)].slice(0, PAIR_GOAL);
-  const pairs = queries.map((id) => pairFit(scenario, id, bestKey(scenario, id)));
-  return { phase: "predicted", pairs, reading: readingFor(scenario, pairs[0]), picked: scenario.answer.tokens[0], source };
+  const matched = synonymPairs(scenario).map((pair) => pair.tokenId);
+  return { phase: "predicted", matched, tries: matched.length, reading: readingFor(scenario), picked: scenario.answer.tokens[0], source };
 }
 
 function emptyOutput(): ExperienceState["output"] {
@@ -203,17 +198,17 @@ export function experienceReducer(state: ExperienceState, action: ExperienceActi
     case "GRAVITY_EXPLODED": // The tokens hit the middle and split into Query and Key halves.
       if (!gravityReady(state, "fall")) return state;
       return { ...state, gravity: { ...state.gravity, phase: "pair" } };
-    case "GRAVITY_PAIR": { // One Query and one Key met in the middle.
-      if (!gravityReady(state, "pair") || action.queryId === action.keyId || pairingDone(state.gravity.pairs)) return state;
-      const ids = action.scenario.inputTokens.map((token) => token.id);
-      if (!ids.includes(action.queryId) || !ids.includes(action.keyId)) return state;
-      const pair = pairFit(action.scenario, action.queryId, action.keyId);
-      const reading = pair.best ? readingFor(action.scenario, pair) || state.gravity.reading : state.gravity.reading;
-      return { ...state, gravity: { ...state.gravity, pairs: [...state.gravity.pairs, pair], reading, source: "user" } };
+    case "GRAVITY_MATCH": { // A token was dropped on a synonym.
+      if (!gravityReady(state, "pair") || state.gravity.matched.includes(action.tokenId)) return state;
+      const ids = synonymPairs(action.scenario).map((pair) => pair.tokenId);
+      if (!ids.includes(action.tokenId) || !ids.includes(action.synonymOf) || state.gravity.matched.includes(action.synonymOf)) return state;
+      const fits = pairSimilarity(action.scenario, action.tokenId, action.synonymOf) >= SNAP_SIMILARITY;
+      const matched = fits ? [...state.gravity.matched, action.tokenId] : state.gravity.matched;
+      return { ...state, gravity: { ...state.gravity, matched, tries: state.gravity.tries + 1, source: "user" } };
     }
-    case "GRAVITY_ALL_QUERY": // Every Query was matched with every Key at once, with several heads in parallel.
-      if (!gravityReady(state, "pair") || !pairingDone(state.gravity.pairs)) return state;
-      return { ...state, gravity: { ...state.gravity, phase: "everyone" } };
+    case "GRAVITY_ALL_QUERY": // In the sentence, every token looks at every token at once, with several heads in parallel.
+      if (!gravityReady(state, "pair") || !pairingDone(action.scenario, state.gravity.matched)) return state;
+      return { ...state, gravity: { ...state.gravity, phase: "everyone", reading: readingFor(action.scenario) } };
     case "GRAVITY_PREDICT": // From the last token: the next token's candidates, and one drawn.
       if (!gravityReady(state, "everyone")) return state;
       return { ...state, gravity: { ...state.gravity, phase: "predicted", picked: action.scenario.answer.tokens[0] } };

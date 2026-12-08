@@ -12,35 +12,34 @@ export async function sliceSentence(page: Page) {
   await expect(shell).toHaveAttribute("data-slice-complete", "true");
 }
 
-/**
- * Station 2 by keyboard: ↑ ↓ choose a Query, ← → choose a Key, Space pairs them; three perfect fits
- * (人←想念, 一個←人, 會←人), then Enter twice for the reveal and the next token.
- */
+/** The words on the left and their synonyms on the right, in the default question. */
+export const SYNONYMS: Array<[string, string]> = [["為什麼", "為何"], ["人", "人類"], ["會", "能夠"], ["想念", "思念"], ["一個", "某個"]];
+
+/** Drag a cut word onto a synonym with the mouse. */
+export async function dragWordTo(page: Page, word: string, synonym: string) {
+  const from = (await page.getByRole("img", { name: `${word}（切出來的字）`, exact: true }).boundingBox())!;
+  const to = (await page.getByRole("img", { name: `${synonym}（同義詞）`, exact: true }).boundingBox())!;
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+  await page.mouse.up();
+}
+
+/** Station 2: fit every word to its synonym by mouse, then Enter twice for the attention reveal and the next token. */
 export async function playStarGravity(page: Page) {
   const shell = page.locator(".gravity-shell");
   await expect(page.locator("#stage-root")).toHaveAttribute("data-transition-phase", "idle", { timeout: 6_000 });
   await expect(shell).toHaveAttribute("data-gravity-phase", "pair", { timeout: 6_000 });
-  // Both sides are ordered t07, t01, t04, t02, t06, t03, t05; the Query cursor starts at 0, the Key cursor at 1.
-  await pairByKeys(page, 4, 1); // 人(t06) ← 想念(t04)
-  await expect(shell).toHaveAttribute("data-gravity-perfect", "1", { timeout: 4_000 });
-  await pairByKeys(page, 2, 2); // 一個(t05) ← 人(t06)
-  await expect(shell).toHaveAttribute("data-gravity-perfect", "2", { timeout: 4_000 });
-  await pairByKeys(page, -1, -1); // 會(t03) ← 人(t02)
-  await expect(shell).toHaveAttribute("data-gravity-perfect", "3", { timeout: 4_000 });
-  await expect(page.locator(".qk-result")).toHaveCount(0, { timeout: 4_000 });
+  await page.waitForTimeout(1000); // the pieces fly out of the burst
+  for (const [index, [word, synonym]] of SYNONYMS.entries()) {
+    await dragWordTo(page, word, synonym);
+    await expect(page.locator(".qk-piece.is-q.is-seated")).toHaveCount(index + 1, { timeout: 4_000 });
+  }
   await page.keyboard.press("Enter");
   await expect(shell).toHaveAttribute("data-gravity-phase", "everyone");
   await page.keyboard.press("Enter");
   await expect(shell).toHaveAttribute("data-gravity-phase", "predicted");
   await expect(shell).toHaveAttribute("data-gravity-done", "true", { timeout: 4_000 });
-}
-
-/** Move the Query cursor by `q` and the Key cursor by `k`, wait for the last pair to clear, then pair. */
-export async function pairByKeys(page: Page, q: number, k: number) {
-  await expect(page.locator(".qk-result")).toHaveCount(0, { timeout: 4_000 });
-  for (let step = 0; step < Math.abs(q); step += 1) await page.keyboard.press(q > 0 ? "ArrowDown" : "ArrowUp");
-  for (let step = 0; step < Math.abs(k); step += 1) await page.keyboard.press(k > 0 ? "ArrowRight" : "ArrowLeft");
-  await page.keyboard.press("Space");
 }
 
 /** Station 4: type a question, drop the marble, see it handed on. */

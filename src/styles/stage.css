@@ -564,7 +564,7 @@
 .candidate-star.is-picked::after { content: "抽中"; position: absolute; top: -18px; color: rgb(var(--choice-rgb)); font-size: 12px; letter-spacing: .2em; }
 .reduced-motion :is(.focus-star, .gravity-beams .is-flow, .qk-piece, .fall-token) { transition: none; animation: none; }
 
-/* Station 2 · 星團引力: fall, explode, pair Query (凸) with Key (凹) */
+/* Station 2 · 星團引力: fall, explode, fit each token (凸) to its synonym (凹) */
 .qk-field { cursor: grab; touch-action: none; }
 .qk-field.is-dragging { cursor: grabbing; }
 .fall-row { position: absolute; left: 50%; top: 46%; display: flex; gap: 10px; transform: translate(-50%, -50%); pointer-events: none; }
@@ -577,20 +577,18 @@
 .qk-side { position: absolute; top: 0; margin: 0; color: var(--muted); font-size: 12px; letter-spacing: .14em; pointer-events: none; }
 .qk-side.is-q { left: 14px; }
 .qk-side.is-k { right: 14px; }
-.qk-socket { position: absolute; width: 230px; height: 80px; transform: translate(-50%, -50%); border: 1px dashed rgba(var(--signal-rgb),.28); border-radius: 18px; pointer-events: none; transition: border-color .3s, box-shadow .3s; }
-.qk-socket.is-open { border-color: rgba(var(--choice-rgb),.8); box-shadow: 0 0 30px rgba(var(--choice-rgb),.25); }
 .qk-piece { position: absolute; z-index: 60; display: grid; place-items: center; width: 114px; height: 56px; transform: translate(-50%, -50%); transition: left .9s cubic-bezier(.2,.9,.25,1.15), top .9s cubic-bezier(.2,.9,.25,1.15), transform .4s; pointer-events: none; }
 .qk-piece svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .qk-piece path { fill: color-mix(in srgb, var(--piece) 22%, rgba(8,12,20,.9)); stroke: var(--piece); stroke-width: 2; filter: drop-shadow(0 0 8px color-mix(in srgb, var(--piece) 60%, transparent)); transition: fill .3s; }
 .qk-piece strong { position: relative; color: #fff; font-size: 19px; font-weight: 700; text-shadow: 0 0 10px rgba(0,0,0,.9); }
-.qk-piece small { position: absolute; top: 3px; color: var(--piece); font-size: 10px; letter-spacing: .1em; }
-.qk-piece.is-q strong, .qk-piece.is-q small { translate: -7px 0; }
-.qk-piece.is-q small { left: 8px; translate: none; }
 .qk-piece.is-k strong { translate: 7px 0; }
-.qk-piece.is-k small { right: 8px; }
+.qk-piece.is-q strong { translate: -7px 0; }
+.qk-piece.is-new path { animation: qk-snap .6s ease-out; }
+@keyframes qk-snap { 0% { filter: drop-shadow(0 0 0 var(--piece)) brightness(2.2); } 100% { filter: drop-shadow(0 0 22px var(--piece)) brightness(1.3); } }
+.focus-star .focus-reading { position: absolute; top: calc(100% + 26px); left: 50%; transform: translateX(-50%); padding: 2px 8px; border: 1px solid rgba(var(--choice-rgb),.6); border-radius: 999px; background: rgba(8,12,20,.85); color: rgb(var(--choice-rgb)); font-size: 13px; white-space: nowrap; }
+.qk-sim { position: absolute; left: calc(50% + 112px); z-index: 110; transform: translateY(-50%); color: rgb(var(--choice-rgb)); font-size: 12px; letter-spacing: .08em; font-variant-numeric: tabular-nums; white-space: nowrap; pointer-events: none; animation: appended-fragment .4s ease-out both; }
+.qk-miss { position: absolute; z-index: 140; transform: translate(-50%, -150%); padding: 2px 10px; border: 1px solid rgba(255,120,120,.6); border-radius: 999px; background: rgba(40,10,14,.85); color: #ff9a9a; font-size: 14px; font-variant-numeric: tabular-nums; pointer-events: none; animation: appended-fragment .25s ease-out both; }
 .qk-piece.is-cursor path { stroke-width: 3.5; stroke-dasharray: 5 3; }
-.qk-piece.is-solved path { fill: color-mix(in srgb, var(--piece) 45%, rgba(8,12,20,.9)); }
-.qk-piece.is-solved::after { content: "★"; position: absolute; left: -12px; color: rgb(var(--choice-rgb)); font-size: 13px; }
 .qk-piece.is-dragging { z-index: 150; transition: transform .2s; scale: 1.08; }
 .qk-piece.is-seated { z-index: 120; transition: left .5s cubic-bezier(.2,.9,.25,1.2), top .5s, transform .3s; }
 .qk-piece.is-q.is-seated { transform: translate(calc(-100% + 14px), -50%); }
@@ -598,15 +596,6 @@
 .qk-piece.is-perfect path { fill: color-mix(in srgb, var(--piece) 60%, #fff 10%); filter: drop-shadow(0 0 22px var(--piece)) brightness(1.3); }
 .qk-piece.is-loose { animation: qk-wobble .5s ease-out; }
 @keyframes qk-wobble { 25% { rotate: -5deg; } 50% { rotate: 4deg; } 75% { rotate: -2deg; } }
-.qk-result { position: absolute; left: 50%; top: calc(46% + 52px); z-index: 130; display: grid; justify-items: center; gap: 2px; transform: translateX(-50%); text-align: center; pointer-events: none; animation: appended-fragment .3s ease-out both; }
-.qk-result b { color: #fff; font-size: 30px; font-variant-numeric: tabular-nums; }
-.qk-result span { color: var(--muted); font-size: 14px; letter-spacing: .2em; }
-.qk-result.is-perfect b, .qk-result.is-perfect span { color: rgb(var(--choice-rgb)); text-shadow: 0 0 16px rgba(var(--choice-rgb),.8); }
-.qk-result em { margin-top: 4px; color: var(--piece); font-size: 18px; font-style: normal; font-weight: 700; }
-.qk-found { position: absolute; left: 50%; top: 2px; z-index: 90; display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; max-width: 56%; margin: 0; padding: 0; list-style: none; transform: translateX(-50%); pointer-events: none; }
-.qk-found li { padding: 2px 9px; border: 1px solid rgba(165,178,194,.25); border-radius: 999px; color: var(--muted); font-size: 12px; }
-.qk-found li.is-perfect { border-color: rgba(var(--choice-rgb),.7); color: rgb(var(--choice-rgb)); }
-.qk-found small { font-variant-numeric: tabular-nums; }
 
 /* The chance the word was picked, inside its bubble. */
 .pump-bubble b { font-weight: 400; }

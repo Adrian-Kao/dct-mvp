@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import rawScenario from "../data/scenario.json";
 import { validateScenario } from "../data/validateScenario";
-import { configureCards, createInitialState, experienceReducer, pairingDone, perfectFits, type ExperienceState } from "../app/experienceReducer";
+import { configureCards, createInitialState, experienceReducer, pairingDone, type ExperienceState } from "../app/experienceReducer";
 import { selectAnswer, selectVisibleAnswer } from "../app/selectors";
 import { attentionHeads, linksFrom, mergeGroup, strongestLink } from "../data/attention";
 import { questionProblem } from "../data/questionChain";
@@ -37,34 +37,26 @@ describe("station 2 star-cluster gravity", () => {
     expect(links.reduce((sum, link) => sum + link.weight, 0)).toBeCloseTo(1);
   });
 
-  it("falls, explodes, pairs Query with Key, reveals every pair, then draws the next token", () => {
+  it("falls, explodes, fits each token to its synonym, reveals attention, then draws the next token", () => {
     let state = sceneState("vector");
-    expect(state.gravity).toMatchObject({ phase: "fall", pairs: [], reading: "", picked: "" });
-    expect(experienceReducer(state, { type: "GRAVITY_PAIR", scenario, queryId: "t06", keyId: "t04" })).toBe(state); // still falling
+    expect(state.gravity).toMatchObject({ phase: "fall", matched: [], tries: 0, reading: "", picked: "" });
+    expect(experienceReducer(state, { type: "GRAVITY_MATCH", scenario, tokenId: "t04", synonymOf: "t04" })).toBe(state); // still falling
     state = experienceReducer(state, { type: "GRAVITY_EXPLODED" });
     expect(state.gravity.phase).toBe("pair");
-    expect(experienceReducer(state, { type: "GRAVITY_PAIR", scenario, queryId: "t04", keyId: "t04" })).toBe(state); // not with itself
-    state = experienceReducer(state, { type: "GRAVITY_PAIR", scenario, queryId: "t06", keyId: "t07" });
-    expect(state.gravity.pairs[0]).toMatchObject({ queryId: "t06", keyId: "t07", best: false });
-    expect(experienceReducer(state, { type: "GRAVITY_ALL_QUERY" })).toBe(state); // not enough perfect fits yet
-    state = experienceReducer(state, { type: "GRAVITY_PAIR", scenario, queryId: "t06", keyId: "t04" });
-    expect(state.gravity).toMatchObject({ reading: "被想念的人" });
-    state = experienceReducer(state, { type: "GRAVITY_PAIR", scenario, queryId: "t06", keyId: "t04" }); // the same fit twice counts once
-    expect(perfectFits(state.gravity.pairs)).toHaveLength(1);
-    state = experienceReducer(state, { type: "GRAVITY_PAIR", scenario, queryId: "t05", keyId: "t06" });
-    state = experienceReducer(state, { type: "GRAVITY_PAIR", scenario, queryId: "t03", keyId: "t02" });
-    expect(perfectFits(state.gravity.pairs)).toHaveLength(3);
-    expect(experienceReducer(state, { type: "GRAVITY_PAIR", scenario, queryId: "t01", keyId: "t04" })).toBe(state); // pairing is over
-    state = experienceReducer(state, { type: "GRAVITY_ALL_QUERY" });
+    state = experienceReducer(state, { type: "GRAVITY_MATCH", scenario, tokenId: "t04", synonymOf: "t02" }); // 想念 on 人類: too far
+    expect(state.gravity).toMatchObject({ matched: [], tries: 1 });
+    expect(experienceReducer(state, { type: "GRAVITY_MATCH", scenario, tokenId: "t07", synonymOf: "t07" })).toBe(state); // ？ has no synonym
+    expect(experienceReducer(state, { type: "GRAVITY_MATCH", scenario, tokenId: "t06", synonymOf: "t06" })).toBe(state); // the second 人 shares the first one's piece
+    state = experienceReducer(state, { type: "GRAVITY_MATCH", scenario, tokenId: "t04", synonymOf: "t04" });
+    expect(state.gravity).toMatchObject({ matched: ["t04"], tries: 2 });
+    expect(experienceReducer(state, { type: "GRAVITY_MATCH", scenario, tokenId: "t04", synonymOf: "t04" })).toBe(state); // once
+    expect(experienceReducer(state, { type: "GRAVITY_ALL_QUERY", scenario })).toBe(state); // not all fitted yet
+    for (const id of ["t01", "t02", "t03", "t05"]) state = experienceReducer(state, { type: "GRAVITY_MATCH", scenario, tokenId: id, synonymOf: id });
+    expect(pairingDone(scenario, state.gravity.matched)).toBe(true);
+    state = experienceReducer(state, { type: "GRAVITY_ALL_QUERY", scenario });
+    expect(state.gravity).toMatchObject({ phase: "everyone", reading: "被想念的人" });
     state = experienceReducer(state, { type: "GRAVITY_PREDICT", scenario });
     expect(state.gravity).toMatchObject({ phase: "predicted", picked: scenario.answer.tokens[0] });
-  });
-
-  it("opens the reveal after enough tries even without three perfect fits", () => {
-    let state = experienceReducer(sceneState("vector"), { type: "GRAVITY_EXPLODED" });
-    for (let index = 0; index < 7; index += 1) state = experienceReducer(state, { type: "GRAVITY_PAIR", scenario, queryId: "t01", keyId: "t07" });
-    expect(pairingDone(state.gravity.pairs)).toBe(true);
-    expect(experienceReducer(state, { type: "GRAVITY_ALL_QUERY" }).gravity.phase).toBe("everyone");
   });
 });
 
@@ -186,7 +178,7 @@ describe("presenter and restart", () => {
     const state = experienceReducer(createInitialState(scenario.id), { type: "LOAD_PRESENTER_FIXTURE", scene: "output", scenario });
     expect(state.generation.complete).toBe(true);
     expect(state.gravity).toMatchObject({ phase: "predicted", reading: "被想念的人", picked: "想念" });
-    expect(perfectFits(state.gravity.pairs)).toHaveLength(3);
+    expect(state.gravity.matched).toHaveLength(5);
     expect(selectAnswer(state, scenario)?.answerId).toBe(scenario.answer.id);
   });
 

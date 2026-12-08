@@ -47,11 +47,11 @@ export const VOICE_GUIDE: Record<SceneId, { title: string; lines: string[] }> = 
     ],
   },
   vector: {
-    title: "星團引力 · 把兩半拼起來",
+    title: "星團引力 · 把意思相近的字拼起來",
     lines: [
-      "切好的字掉進星空，每一塊都炸成兩半。顏色越像的字，意思越近。",
-      "左邊是它想找的，右邊是它能給的。各拉一塊到中間，卡得越緊，代表這兩個字越該互相注意。",
-      "AI 不懂意思，它只知道哪些字常常在一起。",
+      "切好的字掉進星空、炸開。左邊是剛剛切出來的字，右邊是它們的同義詞。",
+      "每個字在 AI 裡都是一串數字，也就是空間裡的一個點。意思越近，點靠得越近，顏色也越像。",
+      "把每個字拖到它的同義詞上，拼起來。AI 不懂意思，它只知道哪些字常常在一起。",
     ],
   },
   generation: {
@@ -98,10 +98,10 @@ export const SYSTEM_LINES = {
   tokenizationDone: (count: number) => ({ id: count === 7 ? "tokenization-system" : undefined, text: `${count} 個 token。對模型來說，這句話現在是 ${count} 個數字。` }),
   vectorFirstBeam: { id: "vector-system-1", text: "它們靠得很近。原因：未知。" },
   vectorMerged: { id: "vector-system-2", text: "人看的是意思。模型看的是引力。" },
-  /** Station 2, when every pair is revealed at once. */
+  /** Station 2, when the sentence's attention is revealed. */
   vectorAttention: [
-    { id: "vector-attention-1", text: "其實每個字，都同時在跟所有字配對。" },
-    { id: "vector-attention-2", text: "這是 AI 的配法。它的配法，來自它讀過的大量文字。" },
+    { id: "vector-attention-1", text: "回到句子裡，每個字都同時在看所有的字。" },
+    { id: "vector-attention-2", text: "看了誰、看多少，字的意思就跟著變。這些都來自它讀過的大量文字。" },
   ],
   generationDone: { id: "generation-system", text: "生成完成。" },
   outputAnswer: { id: "output-system-1", text: "這個答案由模型生成。但這個問題對提問的人代表什麼，模型不知道。" },
@@ -126,8 +126,8 @@ function outroLines(scene: SceneId, state: ExperienceState, scenario: ScenarioFi
       return { title: `${scenario.inputTokens.length} 個 token。`, lines: [`對模型來說，這句話現在是 ${scenario.inputTokens.length} 個數字。`, "切好的字片留在這一站。一排數字飛向下一站。"] };
     case "vector": {
       const target = tokenText(scenario, focusSetup(scenario).targetId);
-      const { reading, picked, pairs } = state.gravity;
-      return { title: "人看的是意思。模型看的是引力。", lines: [reading ? `這句話裡的「${target}」，讀成了「${reading}」。` : `配了 ${pairs.length} 組 Query 和 Key。每個字吸收了最契合的字的資訊，但都還是自己。`, picked ? `從最後一個 token 算出下一個字的機率，抽中了「${picked}」，帶去站 3。` : "從最後一個 token 算出下一個字的機率，帶去站 3。"] };
+      const { reading, picked, matched } = state.gravity;
+      return { title: "人看的是意思。模型看的是引力。", lines: [reading ? `這句話裡的「${target}」，讀成了「${reading}」。` : `拼好了 ${matched.length} 組意思相近的字。在句子裡，每個字還會看旁邊的字，意思跟著改變。`, picked ? `從最後一個 token 算出下一個字的機率，抽中了「${picked}」，帶去站 3。` : "從最後一個 token 算出下一個字的機率，帶去站 3。"] };
     }
     case "generation":
       return { title: "生成完成。", lines: [`水泵被壓了 ${state.generation.pumpCount} 次，答案一共冒出 ${scenario.answer.tokens.length} 塊。`] };

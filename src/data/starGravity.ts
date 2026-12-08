@@ -2,25 +2,32 @@ import { linksFrom, tokenText } from "./attention";
 import type { FocusFixture, FocusReading, ScenarioFixture } from "./scenarioTypes";
 
 /**
- * Station 2 · 星團引力 · 掉落、爆炸、左右配對.
+ * Station 2 · 星團引力 · 字和同義詞的拼圖.
  *
- * The cut tokens fall into the middle of the screen and explode. Each token splits in two: its Query half (凸,
- * "what am I looking for") flies to the left, its Key half (凹, "what do I offer") flies to the right. The
- * colour of both halves comes from the token's (illustrative) embedding: similar vectors, similar colours.
- * The visitor drags one Query and one Key to the middle. How well they fit is Q·K after softmax: the attention
- * weight that query gives that key (prepared per question, no live model). A best fit sends the Key's Value
- * into the Query as light; the stars never merge. Then the truth: every Query is matched with every Key at once,
- * under several heads in parallel; and from the last token the next token comes out as a probability.
+ * The cut tokens fall into the middle of the screen and explode: each token flies to the left as a puzzle piece
+ * with a tab (凸), and its synonym, a nearby word in the (illustrative) embedding space, lands on the right with
+ * the matching notch (凹). Colour comes from the vector: close vectors, close colours. The visitor drags a token
+ * onto its synonym; the fit is their similarity. That is the vector part: meaning is position, and close
+ * meanings sit close. Then the attention part: in the sentence every token looks at every other token at once,
+ * under several heads, and the second 人 reads as 被想念的人; from the last token the next token comes out as a
+ * probability over candidates.
  */
 export const IDLE_DEMO_MS = 15_000;
-/** Perfect fits (a query with its best key) to find before the reveal. */
-export const PAIR_GOAL = 3;
-/** ...or this many tries, whichever comes first, so nobody gets stuck. */
-export const MAX_TRIES = 7;
+/** A pair at least this similar snaps together. */
+export const SNAP_SIMILARITY = 0.75;
+/** How many tab shapes there are (pairs beyond this reuse them). */
+export const SHAPE_COUNT = 5;
 
 const PUNCTUATION = /^[\s\p{P}\p{S}]+$/u;
 /** Below this much of the energy given out, a reading is still unknown. */
 const MIN_SPENT = 0.2;
+
+/** Synonyms for common words, used when a question has no hand-written neighbours (magnet.stars). */
+const COMMON_SYNONYMS: Record<string, string> = {
+  為什麼: "為何", 人: "人類", 會: "能夠", 想念: "思念", 一個: "某個", 我: "自己", 你: "您", 喜歡: "喜愛", 怎麼: "如何",
+  可以: "能夠", 什麼: "何物", 時候: "時刻", 朋友: "友人", 快樂: "開心", 難過: "傷心", 害怕: "恐懼", 知道: "曉得",
+  覺得: "認為", 想: "思考", 愛: "喜愛", 家: "家庭", 世界: "天下", 未來: "將來", 工作: "職業", 時間: "光陰",
+};
 
 /** Deterministic 0..1 from a string. */
 export function hash01(text: string): number {
@@ -35,29 +42,70 @@ export function tokenHue(scenario: ScenarioFixture, id: string): number {
   return Math.round(((Math.atan2(z + y * 0.5, x) * 180) / Math.PI + 360 + 200) % 360);
 }
 
-/** Where the halves land after the explosion: ordered top to bottom by the embedding, so similar tokens sit close. */
-export function sideOrder(scenario: ScenarioFixture): string[] {
-  return scenario.inputTokens
-    .map((token) => token.id)
-    .sort((a, b) => (scenario.vectorSpace.tokenPositions[b]?.[1] ?? 0) - (scenario.vectorSpace.tokenPositions[a]?.[1] ?? 0));
+export interface SynonymPair {
+  /** The token on the left (each text once: the two 人 share one piece). */
+  tokenId: string;
+  text: string;
+  /** Its synonym on the right: the closest word in the (illustrative) embedding space. */
+  synonym: string;
+  /** Cosine similarity of the token and its synonym, -1..1. */
+  similarity: number;
+  /** Which tab/notch shape the pair shares, 0..SHAPE_COUNT-1. */
+  shape: number;
 }
 
-export interface PairResult {
-  queryId: string;
-  keyId: string;
-  /** The attention weight from the query to this key (its look at itself left out), 0..1. */
-  fit: number;
-  /** fit compared with the query's best key, 0..1 (1 = the best key). */
-  relative: number;
-  best: boolean;
+/** The pairs to play: each content token (each text once) with its closest neighbour. */
+export function synonymPairs(scenario: ScenarioFixture): SynonymPair[] {
+  const seen = new Set<string>();
+  const pairs: SynonymPair[] = [];
+  for (const token of scenario.inputTokens) {
+    const text = token.text.trim();
+    if (!text || PUNCTUATION.test(text) || seen.has(text)) continue;
+    seen.add(text);
+    const star = scenario.magnet?.stars.find((item) => tokenText(scenario, item.tokenId) === text);
+    const top = star?.neighbors.reduce((best, item) => (item.similarity > best.similarity ? item : best));
+    const synonym = top?.text ?? COMMON_SYNONYMS[text];
+    if (!synonym || synonym === text) continue;
+    pairs.push({ tokenId: token.id, text, synonym, similarity: top?.similarity ?? 0.85, shape: pairs.length % SHAPE_COUNT });
+  }
+  return pairs;
 }
 
-/** How well a Query fits a Key: the query's attention weight on that key, under the overall head. */
-export function pairFit(scenario: ScenarioFixture, queryId: string, keyId: string): PairResult {
-  const links = linksFrom(scenario, queryId, 0);
-  const top = links.reduce((best, link) => (link.weight > best.weight ? link : best));
-  const fit = links.find((link) => link.tokenId === keyId)?.weight ?? 0;
-  return { queryId, keyId, fit, relative: top.weight > 0 ? fit / top.weight : 0, best: keyId === top.tokenId };
+function cosine(a: number[], b: number[]): number {
+  const dot = a.reduce((sum, value, index) => sum + value * (b[index] ?? 0), 0);
+  const size = Math.hypot(...a) * Math.hypot(...b);
+  return size > 0 ? dot / size : 0;
+}
+
+/**
+ * How similar a token is to the synonym of another token. Its own synonym: the prepared similarity. Another
+ * one: the hand-written neighbour similarity if that word is listed, otherwise a low guess from the tokens'
+ * positions; always below the snap line.
+ */
+export function pairSimilarity(scenario: ScenarioFixture, tokenId: string, synonymOf: string): number {
+  const pairs = synonymPairs(scenario);
+  const own = pairs.find((pair) => pair.tokenId === tokenId);
+  const other = pairs.find((pair) => pair.tokenId === synonymOf);
+  if (!own || !other) return 0;
+  if (tokenId === synonymOf) return own.similarity;
+  const listed = scenario.magnet?.stars.find((star) => tokenText(scenario, star.tokenId) === own.text)?.neighbors.find((item) => item.text === other.synonym);
+  if (listed) return Math.min(listed.similarity, SNAP_SIMILARITY - 0.05);
+  const positions = scenario.vectorSpace.tokenPositions;
+  const guess = 0.15 + Math.max(0, cosine(positions[tokenId] ?? [0, 0, 0], positions[synonymOf] ?? [0, 0, 0])) * 0.4;
+  return Math.round(Math.min(guess, SNAP_SIMILARITY - 0.1) * 100) / 100;
+}
+
+/** The right column: the synonyms shuffled (the same way every time), none level with its own token. */
+export function synonymOrder(scenario: ScenarioFixture): string[] {
+  const ids = synonymPairs(scenario).map((pair) => pair.tokenId);
+  if (ids.length < 2) return ids;
+  const shuffled = [...ids].sort((a, b) => hash01(`${scenario.id}:${a}`) - hash01(`${scenario.id}:${b}`));
+  // A cyclic shift if any synonym still sits on its own token's row.
+  for (let shift = 0; shift < ids.length; shift += 1) {
+    const order = shuffled.map((_, index) => shuffled[(index + shift) % ids.length]);
+    if (order.every((id, index) => ids[index] !== id)) return order;
+  }
+  return shuffled;
 }
 
 /** The key a query fits best. */
